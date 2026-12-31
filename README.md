@@ -1,0 +1,29 @@
+# Holographic Pear: the protocol site
+
+A plain wiki made from the posts of Holographic Pear (@Pear_with_legs). One Markdown file in `articles/` is one article on the site. `home.md` is the first page. Each page has a side list of all articles: an article shows there under its `group`, at the place of its `order`.
+
+## Change an article
+
+Edit the file in `articles/`. Each change on the `main` branch publishes by itself.
+
+- Lines that start with `>` and end with a date link are a quotation of a post. The build refuses a change if those words are not exactly in that post.
+- All other text in the file is yours. Write what you want there.
+- `*Nothing in the posts yet.*` marks a part that has no post yet. Replace it with your own text, or with a quotation.
+
+## Add an article with Claude
+
+Open this folder in Claude Code and say what you want. For example: "Add an article on sleep from my posts." The file `CLAUDE.md` gives Claude the rules, the file format and the commands.
+
+## Build it on your own computer
+
+```
+python3 tools/build.py
+python3 tools/check_quotes.py
+open site/index.html
+```
+
+Python 3.9 or later. No packages to install.
+
+## Where the posts come from
+
+His own upload to the Community Archive (community-archive.org), export of 30 December 2026. `tools/pull_posts.py` brings newer posts.
