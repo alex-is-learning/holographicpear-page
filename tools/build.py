@@ -5,9 +5,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(root / "tools"), str(root / "tools/vendor")]
-import markdown2
-from posts import POST_LINK, by_id, day, found, items, xurl
+sys.path.insert(0, str(root / "tools"))
+from pages import GAP, NAMES, REPO, RESERVED, norm, read_article, read_home, text_of
+from posts import by_id, day, items
 
 src, out = root / "src", root / "site"
 out.mkdir(exist_ok=True)
@@ -16,26 +16,8 @@ for old in out.glob("*.html"):
 esc = html.escape
 faults = []
 
-GROUPS = {"foundations": "base", "sensitivity": "sense", "building": "build", "clearing": "clear", "metta and jhana": "flow"}
-NAMES = {"base": "Foundations", "sense": "Sensitivity", "build": "Building", "clear": "Clearing", "flow": "Metta and jhana"}
-RESERVED = {"index", "library"}
-GAP = "Nothing in the posts yet."
 SITE = "https://holographicpear-seed.vercel.app"
-REPO = "https://github.com/alex-is-learning/holographicpear-page"  # the repo on GitHub; "" removes the links to it: the pencil on each page, the list of changes, the roadmap
 FOOT = "From the posts of Holographic Pear (@Pear_with_legs) on X and from his DMs. A draft, not listed in search engines."
-MD = {"break-on-newline": None, "tables": None, "fenced-code-blocks": None, "cuddled-lists": None, "middle-word-em": False}
-
-
-def norm(s):
-    return re.sub(r"\s+", " ", s).strip()
-
-
-def slug(s):
-    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
-
-
-def text_of(h):
-    return html.unescape(re.sub(r"<[^>]+>", "", h.replace("<br />", "\n")))
 
 
 def excerpt(t, n=150):
@@ -52,81 +34,17 @@ def changed():
     return day(r.stdout.strip() or date.today().isoformat())
 
 
-def front(path, name):
-    """The top block of a Markdown file as a dict, and the rest as HTML."""
-    m = re.match(r"\s*---\n(.*?)\n---\n?(.*)", path.read_text(), re.S)
-    if not m:
-        faults.append(f"{name}: the file must start with a block between two --- lines")
-        return None, ""
-    meta = {k.strip(): v.strip() for k, v in (line.split(":", 1) for line in m[1].split("\n") if ":" in line)}
-    return meta, markdown2.markdown(m[2], extras=MD)
+def commit():
+    """The id of the commit that this build shows. The editor waits for it after a save."""
+    r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True)
+    return os.environ.get("SITE_COMMIT") or os.environ.get("VERCEL_GIT_COMMIT_SHA") or r.stdout.strip()
 
 
-def passage(quote_html, pid):
-    link = f' <a class="src" href="{xurl(pid)}">{day(by_id[pid]["date"])}</a>'
-    quote_html = quote_html[:-4] + link + "</p>" if quote_html.endswith("</p>") else quote_html + f"<p>{link}</p>"
-    return f'<figure class="passage" data-post="{pid}"><blockquote>{quote_html}</blockquote></figure>'
-
-
-def with_passages(body, name, got):
-    """Each quote block that ends with a source line becomes a passage, if its words are in the post."""
-    def one(m):
-        inner = m[1].strip()
-        paras = re.findall(r"<p>.*?</p>", inner, re.S)
-        if not paras or not text_of(paras[-1]).lstrip().startswith("—"):
-            return m[0]
-        link = POST_LINK.search(paras[-1])
-        quote_html = inner[: inner.rindex(paras[-1])].strip()
-        text = text_of(quote_html)
-        if not link:
-            faults.append(f"{name}: a source line has no link to one of his posts, after: {norm(text)[:70]!r}")
-        elif link[1] not in by_id:
-            faults.append(f"{name}: post {link[1]} is not in data/items.json. Use the link that tools/find.py prints.")
-        elif not found(text, link[1]):
-            faults.append(f"{name}: these words are not one run of post {link[1]}: {norm(text)[:80]!r}")
-        else:
-            got.append({"id": link[1], "text": text})
-            return passage(quote_html, link[1])
-        return m[0]
-    return re.sub(r"<blockquote>(.*?)</blockquote>", one, body, flags=re.S)
-
-
-def read_article(path):
-    name = f"articles/{path.name}"
-    meta, body = front(path, name)
-    if meta is None:
-        return None
-    if not meta.get("title") or meta.get("group") not in GROUPS:
-        faults.append(f"{name}: needs a title, and a group from this list: {', '.join(GROUPS)}")
-        return None
-    if path.stem in RESERVED:
-        faults.append(f"{name}: this file name is the name of a site page. Use a different name.")
-        return None
-    cuts = re.split(r"<h2[^>]*>(.*?)</h2>", body, flags=re.S)
-    sections, passages = [], []
-    for title, content in zip([None] + cuts[1::2], cuts[0::2]):
-        got = []
-        content = with_passages(content, name, got).strip()
-        if title is None and not content:
-            continue
-        title = title and norm(text_of(title))
-        sections.append({"title": title, "id": slug(title or "top"), "html": content, "n": len(got),
-                         "gap": not got and norm(text_of(content)) in ("", GAP)})
-        passages += got
-    try:
-        order = float(meta.get("order", 99))
-    except ValueError:
-        order = 99
-    return {"slug": path.stem, "title": meta["title"], "st": GROUPS[meta["group"]], "order": order,
-            "sections": sections, "passages": passages}
-
-
-articles = [a for a in (read_article(p) for p in sorted((root / "articles").glob("*.md")) if not p.name.startswith("_")) if a]
+articles = [a for a in (read_article(p.stem, p.read_text(), faults) for p in sorted((root / "articles").glob("*.md")) if not p.name.startswith("_")) if a]
 articles.sort(key=lambda a: (list(NAMES).index(a["st"]), a["order"], a["title"]))
-home_meta, home_html = front(root / "home.md", "home.md")
-home_title = (home_meta or {}).get("title") or "The path"
+home_title, home_html = read_home((root / "home.md").read_text(), faults)
 pages = {a["slug"] for a in articles} | RESERVED
-when = changed()
+when, COMMIT = changed(), commit()
 
 
 def local(h):
@@ -155,7 +73,7 @@ PENCIL = ('<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><p
 
 
 def edit(path):
-    return f'<a class="edit" href="{REPO}/edit/main/{path}">{PENCIL} Edit this page</a>' if REPO else ""
+    return f'<a class="edit" href="{REPO}/edit/main/{path}" data-path="{path}">{PENCIL} Edit this page</a>' if REPO else ""
 
 
 def page(name, title, body, og_text, tail="", cls=""):
@@ -165,6 +83,7 @@ def page(name, title, body, og_text, tail="", cls=""):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="commit" content="{COMMIT}">
 <title>{esc(title)}</title>
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(og_text)}">
@@ -233,7 +152,7 @@ page("library", "All posts · Holographic Pear",
      '<div id="list"></div><button id="more">show more</button>',
      f"{n_top:,} posts and threads of Holographic Pear, with a search.", '<script src="posts.js"></script><script src="library.js"></script>', "library")
 
-for f in ("style.css", "library.js", "side.js", "pear.jpg"):
+for f in ("style.css", "library.js", "side.js", "edit.js", "edit.css", "pear.jpg"):
     shutil.copy(src / f, out / f)
 all_passages = [p for a in articles for p in a["passages"]]
 print(f"site/ written: the first page, {len(articles)} articles with {len(all_passages)} passages, {len(posts)} library items")

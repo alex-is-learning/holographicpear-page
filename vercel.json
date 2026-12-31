@@ -3,6 +3,11 @@
   "buildCommand": "python3 tools/build.py",
   "outputDirectory": "site",
   "cleanUrls": true,
+  "functions": {
+    "api/edit.py": {
+      "excludeFiles": "{site,source,checks,checks-out,articles,src}/**"
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

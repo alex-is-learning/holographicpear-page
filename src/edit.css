@@ -1,0 +1,52 @@
+/* The editor in the site. edit.js loads this file, so a reader with no edit key does not get it. */
+.ed-on{margin-top:-8px}
+.edit.busy{opacity:.5}
+.ed-note{color:#b3261e}
+.ed-bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#fff;border-bottom:1px solid var(--line);padding:8px 0;margin:-14px 0 20px}
+.ed-bar button,.ed-add button,.ed-link button,.ed-pick button{font:inherit;font-size:14px;line-height:1.2;padding:6px 11px;border:1px solid #cfcfc6;border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
+.ed-b{font-weight:700}
+.ed-i{font-style:italic}
+.ed-status{flex:1;min-width:0;font-size:13.5px;line-height:1.35;color:var(--muted);padding:0 6px}
+.ed-status.bad{color:#b3261e}
+.ed-bar .ed-save{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:600}
+.ed-link{display:flex;gap:6px;margin:-10px 0 18px}
+.ed-link[hidden]{display:none}
+.ed-link input{flex:1;min-width:0;font:inherit;font-size:15px;padding:6px 10px;border:1px solid #cfcfc6;border-radius:6px}
+.ed-faults{background:#fdecea;border-radius:6px;padding:10px 14px;margin:0 0 18px;font-size:14.5px;color:#8c1d18}
+.ed-faults p{margin:0 0 4px}
+.editing [contenteditable]:focus{outline:none}
+.editing h1:empty::before{content:attr(data-ph);color:#b5b5ad}
+.ed-meta{align-items:center;gap:8px 14px}
+.ed-meta select,.ed-meta input{font:inherit;font-size:14px;padding:4px 8px;border:1px solid #cfcfc6;border-radius:6px;background:#fff;color:var(--ink)}
+.ed-meta input{width:5em}
+.blk{position:relative;margin-left:-15px;padding-left:12px;border-left:3px solid transparent}
+.blk:hover{border-left-color:#deded6}
+.blk:focus-within{border-left-color:var(--ink)}
+.blk[data-kind=passage]{cursor:default}
+.blk[data-kind=gap] .gap{cursor:text}
+.blk h2{margin-top:30px}
+.blk p:empty::before,.blk li:empty::before{content:"Write here";color:#b5b5ad}
+.blk h2:empty::before,.blk h3:empty::before{content:"Heading";color:#b5b5ad}
+.ed-ctl{position:absolute;top:-15px;right:0;z-index:2;display:none;gap:3px}
+.blk:hover > .ed-ctl,.blk:focus-within > .ed-ctl{display:flex}
+.ed-ctl button{width:28px;height:26px;padding:0;font:15px/1 inherit;border:1px solid #cfcfc6;border-radius:5px;background:#fff;color:#444;cursor:pointer}
+.ed-ctl button:hover{background:var(--ink);border-color:var(--ink);color:#fff}
+.ed-raw{display:block;width:100%;font:13.5px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:8px 10px;border:1px solid #cfcfc6;border-radius:6px;background:#fbfbf8;color:var(--ink);resize:vertical;margin-bottom:1em}
+.ed-why{font-size:13.5px;color:#8c1d18;margin:-8px 0 1em}
+.ed-add{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 20px}
+main > .ed-add{margin-top:30px;padding-top:16px;border-top:1px solid var(--line)}
+.ed-saved .ed-ctl,.ed-saved .ed-add,.ed-saved .ed-bar button{display:none !important}
+.ed-pick{position:fixed;top:0;right:0;bottom:0;width:min(470px,100vw);z-index:20;display:flex;flex-direction:column;background:#fff;border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.09)}
+.ed-pickhead{display:flex;gap:6px;padding:12px 12px 8px}
+.ed-pickhead input{flex:1;min-width:0;font:inherit;font-size:15px;padding:7px 10px;border:1px solid #cfcfc6;border-radius:6px}
+.ed-hint{font-size:13.5px;color:var(--muted);margin:0 12px 8px}
+.ed-posts{overflow:auto;padding:0 12px 24px}
+.ed-post{border-top:1px solid var(--line);padding:12px 0}
+.ed-posttext{white-space:pre-wrap;font-size:15px;line-height:1.5;max-height:11em;overflow:auto}
+.ed-posttext hr{border:0;border-top:1px dashed #cfcfc6;margin:.6em 0}
+.ed-postfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin-top:8px}
+@media (max-width:860px){
+  .ed-bar{margin-top:-8px}
+  .ed-status{order:9;flex-basis:100%}
+  .blk{margin-left:-11px;padding-left:8px}
+}
