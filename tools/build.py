@@ -65,7 +65,10 @@ def side(on):
             f'<script src="side.js"></script></aside>')
 
 GC = os.environ.get("GOATCOUNTER")  # the site code of the visitor counter (GoatCounter), a setting on the host; a build without it has no counter
-COUNTER = f'<script data-goatcounter="https://{GC}.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>\n' if GC else ""
+# src/count.js is an unchanged copy of GoatCounter's script, so that no code from another site runs on a page that can hold an edit key.
+# A browser that has an edit key, or opens an edit link, sets GoatCounter's own skip flag: the visits of an editor are not counted.
+COUNTER = ('<script>try { if (localStorage.getItem("editKey") || /^#key=/.test(location.hash)) localStorage.setItem("skipgc", "t") } catch (e) {}</script>\n'
+           f'<script data-goatcounter="https://{GC}.goatcounter.com/count" async src="count.js"></script>\n') if GC else ""
 
 
 PENCIL = ('<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M11.3 1.8l2.9 2.9L5 13.9l-3.4.5.5-3.4z" '
@@ -152,7 +155,7 @@ page("library", "All posts · Holographic Pear",
      '<div id="list"></div><button id="more">show more</button>',
      f"{n_top:,} posts and threads of Holographic Pear, with a search.", '<script src="posts.js"></script><script src="library.js"></script>', "library")
 
-for f in ("style.css", "library.js", "side.js", "edit.js", "edit.css", "pear.jpg"):
+for f in ("style.css", "library.js", "side.js", "edit.js", "edit.css", "pear.jpg") + (("count.js",) if GC else ()):
     shutil.copy(src / f, out / f)
 all_passages = [p for a in articles for p in a["passages"]]
 print(f"site/ written: the first page, {len(articles)} articles with {len(all_passages)} passages, {len(posts)} library items")

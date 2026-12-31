@@ -30,7 +30,7 @@ Python 3.9 or later. No packages to install.
 
 ## The visitor counter
 
-The build can add GoatCounter, a visitor counter with no cookies. It is off until the host has the site code of a GoatCounter account in the variable `GOATCOUNTER`. When it is on, you can keep your own visits out of the count: open https://holographicpear-seed.vercel.app/#toggle-goatcounter one time in each browser that you use.
+The build can add GoatCounter, a visitor counter with no cookies. It is off until the host has the site code of a GoatCounter account in the variable `GOATCOUNTER`. When it is on, it does not count a browser that has an edit key. To keep the visits of another browser of yours out of the count, open https://holographicpear-seed.vercel.app/#toggle-goatcounter one time in that browser.
 
 ## Where the posts come from
 
