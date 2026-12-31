@@ -91,7 +91,7 @@ In a browser that holds an edit key, the pencil opens the page for editing in pl
 
 - The edit link is `https://<site address>/#key=<key>`. A person opens it one time in a browser. The browser keeps the key, and "Turn it off" in the side list removes it. Treat the link as a password.
 - A quote of a post is locked in the editor: it can move or go, and "Passage from a post" adds one, whole or only the selected words. All other text is edited as it looks on the page. A block that the editor cannot write back exactly (a table, raw HTML, a list in a list) shows as Markdown text.
-- A save sends the whole file to the save service. The service runs the same checks as the build, then writes the file to `main` with the GitHub API. The commit carries the no-reply address of the account that owns the repo. Vercel then builds the site, and the page loads again when the new build is live.
+- A save sends the whole file to the save service. The service runs the same checks as the build, then writes the file to `main` with the GitHub API. The commit carries the no-reply address of the account that owns the repo. The commit message is "Edit <file> in the site editor", or "New page <file> from the site editor". Vercel then builds the site, and the page loads again when the new build is live. For a moment the host can still give the earlier version, so the page loads once more, 5 times at most, until its commit tag is the commit of the save (`edWant` in `src/edit.js`).
 - A block that the person did not touch goes back character for character.
 - The service reads and writes only `home.md` and `articles/<name>.md`. A new file there is public at once, so rule 1 applies: no text in the owner's voice.
 
