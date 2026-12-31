@@ -21,8 +21,8 @@ NAMES = {"base": "Foundations", "sense": "Sensitivity", "build": "Building", "cl
 RESERVED = {"index", "library"}
 GAP = "Nothing in the posts yet."
 SITE = "https://holographicpear-seed.vercel.app"
-CHANGES = ""  # the address of the list of changes (the commits page of a public repo). Empty: the side list shows no link.
-FOOT = "From the posts of Holographic Pear (@Pear_with_legs) on X and from his DMs. Not public."
+CHANGES = "https://github.com/alex-is-learning/holographicpear-page/commits/main"  # the list of changes; "" removes the link from the side list
+FOOT = "From the posts of Holographic Pear (@Pear_with_legs) on X and from his DMs. A draft, not listed in search engines."
 MD = {"break-on-newline": None, "tables": None, "fenced-code-blocks": None, "cuddled-lists": None, "middle-word-em": False}
 
 

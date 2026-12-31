@@ -78,7 +78,7 @@ order: 1
 
 ## The side list
 
-Each article shows in the side list under its group, by `order`. The line "Last changed" takes the date of the last commit. To add a link "See what changed" below it, put the address of the commits page of the repo in `CHANGES` in `tools/build.py`. That link works for readers only if the repo is public.
+Each article shows in the side list under its group, by `order`. The line "Last changed" takes the date of the last commit. The link "See what changed" beside it goes to the address in `CHANGES` in `tools/build.py`: the commits page of the repo on GitHub. If the repo moves to another account, change that address.
 
 ## Newer posts
 

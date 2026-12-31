@@ -1,6 +1,6 @@
 # Holographic Pear: the protocol site
 
-A plain wiki made from the posts of Holographic Pear (@Pear_with_legs). One Markdown file in `articles/` is one article on the site. `home.md` is the first page. Each page has a side list of all articles: an article shows there under its `group`, at the place of its `order`.
+A plain wiki made from the posts of Holographic Pear (@Pear_with_legs). One Markdown file in `articles/` is one article on the site. `home.md` is the first page. The site is at https://holographicpear-seed.vercel.app (a draft, not listed in search engines). Each page has a side list of all articles: an article shows there under its `group`, at the place of its `order`.
 
 ## Change an article
 
