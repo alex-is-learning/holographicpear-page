@@ -32,7 +32,7 @@
 .blk h2{margin-top:30px}
 .blk p:empty::before,.blk li:empty::before{content:"Write here";color:#b5b5ad}
 .blk h2:empty::before,.blk h3:empty::before{content:"Heading";color:#b5b5ad}
-.ed-ctl{position:absolute;top:0;left:100%;z-index:2;display:none;gap:3px;padding-left:14px}
+.ed-ctl{position:absolute;top:0;left:100%;z-index:2;display:none;gap:3px;padding-left:24px}
 .blk:hover > .ed-ctl,.blk:focus-within > .ed-ctl,.blk.sel > .ed-ctl{display:flex}
 .ed-ctl button{width:28px;height:26px;padding:0;font:15px/1 inherit;border:1px solid #cfcfc6;border-radius:5px;background:#fff;color:#444;cursor:pointer}
 .ed-ctl button:hover{background:var(--ink);border-color:var(--ink);color:#fff}

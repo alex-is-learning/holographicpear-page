@@ -103,7 +103,10 @@
     const body = blk.firstChild, p = blk._piece;
     if (blk._mode === 'lock' || blk._mode === 'gap') return p.src;
     if (blk._mode === 'raw') return body.firstChild.value.replace(/\s+$/, '');
-    if (p.kind === 'heading') { const t = body.firstChild.textContent.replace(/\s+/g, ' ').trim(); return t ? '#'.repeat(blk._level) + ' ' + t : ''; }
+    if (p.kind === 'heading') {
+      const t = escText(body.firstChild.textContent.replace(/\s+/g, ' ').trim()).replace(/#+$/, m => m.replace(/#/g, '\\#'));
+      return t ? '#'.repeat(blk._level) + ' ' + t : '';
+    }
     const root = neat(body.firstChild.cloneNode(true));
     if (p.kind === 'list') return listMd(root, strict, blk._mark);
     const md = tidy(inline(root, strict));
@@ -243,6 +246,7 @@
 
   // While a save is on its way, and after it, the page takes no change: words typed then would not be in the saved file.
   const frozen = () => !!S && !!(S.busy || S.saved);
+  let adds = [];                                   // requests for a passage that have no answer yet
   function hold(on) { [groupEl, orderEl].forEach(x => { if (x) x.disabled = on; }); document.body.classList.toggle('ed-busy', on); }
 
   function between(e, leaf) {
@@ -411,7 +415,10 @@
         add.onclick = () => {
           if (frozen()) return;
           add.disabled = true;
-          api('POST', { action: 'quote', id: p.i, text: chosen() }).then(r => {
+          const asked = api('POST', { action: 'quote', id: p.i, text: chosen() });
+          adds.push(asked);
+          asked.then(r => {
+            adds = adds.filter(a => a !== asked);
             add.disabled = false;
             if (r.status !== 200) { add.textContent = r.data.error; return; }
             const blk = mount(r.data.piece, -1);
@@ -493,6 +500,13 @@
 
   function save() {
     if (S.busy) return;
+    if (adds.length) {                             // a passage is on its way: it goes into this save
+      S.busy = true;
+      hold(true);
+      status('Saving…');
+      Promise.all(adds).then(() => { S.busy = false; hold(false); save(); });
+      return;
+    }
     const title = titleEl.textContent.trim(), path = S.path || 'articles/' + slug(title) + '.md';
     faults([]);
     if (!title || path === 'articles/.md') { status('Give the page a title first.', true); titleEl.focus(); return; }

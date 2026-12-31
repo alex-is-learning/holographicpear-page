@@ -41,9 +41,12 @@ def split(text):
             continue
         first, j = lines[i], i + 1
         if first.startswith(("```", "~~~")):
-            while j < n and not lines[j].startswith(first[:3]):
-                j += 1
-            j = min(j + 1, n)
+            end = next((k for k in range(j, n) if lines[k].startswith(first[:3])), None)
+            if end is None:  # no closing line: Markdown reads this as plain text, so it is one paragraph
+                while j < n and not blank(j):
+                    j += 1
+            else:
+                j = end + 1
         elif first.startswith(">"):
             while j < n and lines[j].startswith(">"):
                 j += 1

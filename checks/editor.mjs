@@ -662,6 +662,128 @@ await run('R', async () => {
   sameText('R: ArrowDown at the end of paragraph 1 moves to the start of paragraph 2', await serialise(page), before.replace('\n\nSo it would', '\n\nQSo it would'));
 });
 
+// ---------- N, O, P, Y, Q: faults that a second review found
+
+const quoteLines = t => (t.match(/^> — /gm) || []).length;
+const quoteBlocks = t => t.trim().split(/\n\n+/).filter(b => b.startsWith('>'));
+const blockList = page => page.$$eval('.ed-blocks > .blk', b => b.map(x => x.dataset.kind + (x.dataset.mode === 'raw' ? ' (raw)' : '')));
+const reloaded = page => page.waitForFunction(() => !document.body.classList.contains('editing') && document.readyState === 'complete'
+  && /^local-/.test(document.querySelector('meta[name=commit]')?.content || ''), { timeout: 30000 });
+const retype = async (page, el, text) => {
+  await caretEnd(el);
+  await el.evaluate(h => getSelection().selectAllChildren(h));
+  await page.keyboard.type(text);
+};
+
+await run('N', async () => {
+  const page = await withKey();
+  let answered = false, asked = false;
+  await page.setRequestInterception(true);
+  page.on('request', r => {
+    if (r.method() === 'POST' && /"action":\s*"quote"/.test(r.postData() || '')) { asked = true; setTimeout(() => { answered = true; r.continue(); }, 1500); } else r.continue();
+  });
+  await openEditor(page, 'sleep');
+  const n0 = quoteLines(read(work, 'articles/sleep.md'));
+  await (await button(page, 'main > .ed-add button', 'Passage from a post')).click();
+  await page.waitForFunction(() => window.POSTS && document.querySelector('.ed-post'));
+  await page.click('.ed-pick input');
+  await page.keyboard.type('sleep');
+  await (await page.$('.ed-post .ed-postfoot button')).click();
+  await page.click('.ed-save');
+  record('N: Save is clicked while the passage is still on its way', asked && !answered, { asked: true, answered: false }, { asked, answered });
+  await page.waitForFunction(() => /^Saved|Not saved|Nothing changed/.test(document.querySelector('.ed-status')?.textContent || ''), { timeout: 15000 });
+  const screen = await page.evaluate(() => ({ status: document.querySelector('.ed-status').textContent, passages: document.querySelectorAll('.ed-blocks > .blk[data-kind=passage]').length }));
+  record('N: the save waits and succeeds', screen.status.startsWith('Saved'), 'Saved…', screen.status);
+  await reloaded(page).catch(() => {});
+  const file = quoteLines(read(work, 'articles/sleep.md'));
+  same('N: the saved file holds one passage more', file, n0 + 1);
+  same('N: the passage blocks on screen equal the passages in the file', screen.passages, file);
+  buildAndCheck('N');
+});
+
+await run('O', async () => {
+  const page = await withKey();
+  await openEditor(page, 'sleep');
+  await retype(page, await page.$('.ed-blocks > .blk[data-kind=heading] h2'), 'Learning C#');
+  await saveAndReload(page);
+  const md = read(work, 'articles/sleep.md');
+  record('O: the file holds "## Learning C\\#"', md.split('\n').includes('## Learning C\\#'), '## Learning C\\#', md.split('\n').filter(l => l.includes('Learning')));
+  const built = read(work, 'site/sleep.html');
+  record('O: the built page shows the heading "Learning C#"', built.includes('>Learning C#</h2>'), '<h2>Learning C#</h2>', built.split('\n').filter(l => l.includes('Learning')).map(l => l.slice(0, 200)));
+  await openEditor(page, 'sleep');
+  const h = await page.evaluate(() => {
+    const b = document.querySelector('.ed-blocks > .blk');
+    return { kind: b.dataset.kind, mode: b.dataset.mode || 'in place', text: b.querySelector('h2')?.textContent ?? b.querySelector('textarea')?.value };
+  });
+  record('O: the heading opens again in place', h.kind === 'heading' && h.mode !== 'raw' && h.text === 'Learning C#', { kind: 'heading', mode: 'in place', text: 'Learning C#' }, h);
+  sameText('O: serialise() equals the saved file', await serialise(page), md);
+
+  await openEditor(page, 'index');
+  await retype(page, await element(page, () => [...document.querySelectorAll('.blk[data-kind=heading] h2')].find(x => x.textContent === 'The attitude'), 'heading The attitude'), 'Use <textarea> now');
+  await saveAndReload(page);
+  const home = read(work, 'site/index.html');
+  const lines = home.split('\n').filter(l => /Use .*now|<textarea/.test(l));
+  record('O: the built first page holds no <textarea tag', !home.includes('<textarea'), 'no <textarea', lines);
+  const shown = await page.evaluate(() => ({ headings: [...document.querySelectorAll('main h2')].map(x => x.textContent), textareas: document.querySelectorAll('textarea').length }));
+  record('O: the first page shows "Use <textarea> now" as text', shown.headings.includes('Use <textarea> now') && !shown.textareas, { heading: 'Use <textarea> now', textareas: 0 }, { ...shown, lines });
+});
+
+await run('P', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const before = await blockList(page);
+  await caretEnd(await textPara(page, 'The path'));
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('~~~ hello');
+  await saveAndReload(page);
+  const md = read(work, 'home.md');
+  record('P: the file holds the line "~~~ hello"', md.split('\n').includes('~~~ hello'), '~~~ hello', md.split('\n').filter(l => l.includes('hello')));
+  buildAndCheck('P');
+  await openEditor(page, 'index');
+  const after = await blockList(page);
+  record('P: at most one block is raw', after.filter(k => k.endsWith('(raw)')).length <= 1, '0 or 1', after);
+  same('P: the blocks around the new one are of their normal kinds', JSON.stringify([after[0], ...after.slice(2)]), JSON.stringify(before));
+  sameText('P: serialise() equals the saved file', await serialise(page), md);
+});
+
+await run('Y', async () => {
+  const page = await withKey();
+  await openEditor(page, 'feldenkrais');
+  const before = read(work, 'articles/feldenkrais.md');
+  const [q1, q2, q3] = quoteBlocks(before);
+  await control(page, (await blocks(page, 'passage'))[2], 'del');
+  await control(page, (await blocks(page, 'passage'))[0], 'down');
+  await saveAndReload(page);
+  const got = read(work, 'articles/feldenkrais.md');
+  same('Y: kept delete: the file holds one passage fewer', quoteLines(got), quoteLines(before) - 1);
+  sameText('Y: kept delete: only the delete and the move are in the file', got,
+    before.replace('\n\n' + q3, () => '').replace(q1, '\u0000').replace(q2, () => q1).replace('\u0000', () => q2));
+  buildAndCheck('Y: kept delete');
+});
+
+await run('Q', async () => {
+  const page = await withKey();
+  for (const [width, height] of [[1409, 749], [1180, 749]]) {
+    await page.setViewport({ width, height, deviceScaleFactor: 1 });
+    for (const way of ['hovered', 'selected']) {
+      await openEditor(page, 'feldenkrais');
+      const blk = (await blocks(page, 'passage'))[0];
+      await blk.evaluate(b => b.scrollIntoView({ block: 'center' }));
+      if (way === 'hovered') await blk.hover(); else { await blk.click(); await page.mouse.move(2, 2); }
+      const s = await blk.evaluate(b => ({
+        display: getComputedStyle(b.querySelector(':scope > .ed-ctl')).display,
+        boxRight: b.querySelector(':scope > .ed-body').getBoundingClientRect().right,
+        buttons: [...b.querySelectorAll(':scope > .ed-ctl button')].map(x => { const r = x.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; }),
+        width: document.documentElement.clientWidth, height: innerHeight, overflow: document.documentElement.scrollWidth - innerWidth,
+      }));
+      const name = `Q: ${width} px, ${way} passage`;
+      record(`${name}: four buttons show inside the viewport`, s.display === 'flex' && s.buttons.length === 4 && s.buttons.every(r => r.left >= 0 && r.top >= 0 && r.right <= s.width && r.bottom <= s.height), 'four buttons inside the viewport', s);
+      if (width === 1409) record(`${name}: the first button is not over the grey box`, s.buttons[0]?.left >= s.boxRight, `left >= ${s.boxRight}`, s.buttons[0]?.left);
+      record(`${name}: no sideways overflow`, s.overflow === 0, 0, s.overflow);
+    }
+  }
+});
+
 group = '';
 await browser.close();
 record('no page errors and no console errors', !pageErrors.length, [], pageErrors);
