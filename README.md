@@ -4,7 +4,7 @@ A plain wiki made from the posts of Holographic Pear (@Pear_with_legs). One Mark
 
 ## Change an article
 
-Edit the file in `articles/`. Each change on the `main` branch publishes by itself.
+On the site, click "Edit this page" (the pencil under the title). It opens the file of that page on GitHub. Change it there and commit, and the site shows the change in about a minute. You can also edit the file in `articles/` on your computer: each change on the `main` branch publishes by itself.
 
 - Lines that start with `>` and end with a date link are a quotation of a post. The build refuses a change if those words are not exactly in that post.
 - All other text in the file is yours. Write what you want there.

@@ -79,7 +79,7 @@ order: 1
 
 ## The side list
 
-Each article shows in the side list under its group, by `order`. The line "Last changed" takes the date of the last commit. The link "See what changed" beside it goes to the commits page of the repo on GitHub, and the link "See the roadmap" in the foot of each page goes to `ROADMAP.md` there. Both use the address in `REPO` in `tools/build.py`. If the repo moves to another account, change that address.
+Each article shows in the side list under its group, by `order`. The line "Last changed" takes the date of the last commit. The link "See what changed" beside it goes to the commits page of the repo on GitHub, and the link "See the roadmap" in the foot of each page goes to `ROADMAP.md` there. The pencil "Edit this page" under each title opens the Markdown file of that page in the editor of GitHub. A person with no write access gets a copy of the repo there and sends the change as a pull request. All three use the address in `REPO` in `tools/build.py`. If the repo moves to another account, change that address.
 
 ## Newer posts
 

@@ -29,6 +29,8 @@ for (const [w, h, name] of [[1409, 749, 'desk'], [390, 844, 'phone']]) {
     if (pg === 'feldenkrais') {
       row.passages = await page.$$eval('.passage', e => e.length);
       if (!row.passages) report.faults.push(`no passages on the article page, ${name}`);
+      row.edit = await page.$eval('a.edit', e => e.href).catch(() => '');
+      if (!row.edit.endsWith('/edit/main/articles/feldenkrais.md')) report.faults.push(`the pencil link is "${row.edit}" on ${name}`);
       await page.evaluate(() => { window.scrollTo(0, 0); document.getElementById('nav').open = true; document.querySelector('.side').scrollTop = 0; });
       await page.screenshot({ path: `${out}/${name}-feldenkrais-list.png`, captureBeyondViewport: false });
       await page.type('#find', 'metta');

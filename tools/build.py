@@ -21,7 +21,7 @@ NAMES = {"base": "Foundations", "sense": "Sensitivity", "build": "Building", "cl
 RESERVED = {"index", "library"}
 GAP = "Nothing in the posts yet."
 SITE = "https://holographicpear-seed.vercel.app"
-REPO = "https://github.com/alex-is-learning/holographicpear-page"  # the repo on GitHub; "" removes the links to the list of changes and to the roadmap
+REPO = "https://github.com/alex-is-learning/holographicpear-page"  # the repo on GitHub; "" removes the links to it: the pencil on each page, the list of changes, the roadmap
 FOOT = "From the posts of Holographic Pear (@Pear_with_legs) on X and from his DMs. A draft, not listed in search engines."
 MD = {"break-on-newline": None, "tables": None, "fenced-code-blocks": None, "cuddled-lists": None, "middle-word-em": False}
 
@@ -147,6 +147,14 @@ def side(on):
             f'<script src="side.js"></script></aside>')
 
 
+PENCIL = ('<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M11.3 1.8l2.9 2.9L5 13.9l-3.4.5.5-3.4z" '
+          'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>')
+
+
+def edit(path):
+    return f'<a class="edit" href="{REPO}/edit/main/{path}">{PENCIL} Edit this page</a>' if REPO else ""
+
+
 def page(name, title, body, og_text, tail="", cls=""):
     (out / f"{name}.html").write_text(f"""<!doctype html>
 <html lang="en">
@@ -177,7 +185,7 @@ def page(name, title, body, og_text, tail="", cls=""):
 
 
 # ---------- the first page
-page("index", "Holographic Pear", f"<h1>{esc(home_title)}</h1>{home_html}", excerpt(text_of(home_html), 190), cls="home")
+page("index", "Holographic Pear", f'<h1>{esc(home_title)}</h1><p class="meta">{edit("home.md")}</p>{home_html}', excerpt(text_of(home_html), 190), cls="home")
 
 # ---------- articles
 for k, a in enumerate(articles):
@@ -191,7 +199,7 @@ for k, a in enumerate(articles):
     count = f'<span>{plural(len(a["passages"]), "passage")} from {plural(len({p["id"] for p in a["passages"]}), "post")}</span>'
     turn = "".join(f'<a href="{articles[j]["slug"]}.html">{word}: {esc(articles[j]["title"])}</a>' if 0 <= j < len(articles) else "<span></span>"
                    for j, word in ((k - 1, "Before"), (k + 1, "Next")))
-    body = (f'<h1>{esc(a["title"])}</h1><p class="meta"><span class="{a["st"]}"><i class="dot"></i> {NAMES[a["st"]]}</span>{count}{span}</p>'
+    body = (f'<h1>{esc(a["title"])}</h1><p class="meta"><span class="{a["st"]}"><i class="dot"></i> {NAMES[a["st"]]}</span>{count}{span}{edit("articles/" + a["slug"] + ".md")}</p>'
             + (f'<p class="jump">{jump}</p>' if jump else "") + "".join(parts) + f'<p class="turn">{turn}</p>')
     first = a["passages"][0]["text"] if a["passages"] else ""
     page(a["slug"], f'{a["title"]} · Holographic Pear', body, excerpt(first, 190), cls="article")
