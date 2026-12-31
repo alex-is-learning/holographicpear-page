@@ -67,7 +67,7 @@ process.on('exit', () => { if (server && server.exitCode === null) server.kill()
 
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] });
 
-async function newPage({ width = 1409, height = 749, expectHttp = false } = {}) {
+async function newPage({ width = 1409, height = 749, expectHttp = false, expect500 = false } = {}) {
   const page = await context.newPage();
   await page.setViewport({ width, height, deviceScaleFactor: 1 });
   page.setDefaultTimeout(15000);
@@ -80,6 +80,7 @@ async function newPage({ width = 1409, height = 749, expectHttp = false } = {}) 
   page.on('pageerror', e => pageErrors.push({ group: g, url: page.url(), error: String(e) }));
   page.on('console', m => {
     if (m.type() !== 'error') return;
+    if (expect500 && /Failed to load resource.*status of 500/.test(m.text())) return;
     if (expectHttp && /Failed to load resource.*status of (400|401|409|422)/.test(m.text())) return;
     pageErrors.push({ group: g, url: page.url(), error: m.text(), at: m.location()?.url });
   });
@@ -782,6 +783,167 @@ await run('Q', async () => {
       record(`${name}: no sideways overflow`, s.overflow === 0, 0, s.overflow);
     }
   }
+});
+
+// ---------- 1 to 4: faults that a third review found
+
+await run('1', async () => {
+  const page = await withKey({ expect500: true });
+  let quoteAsked = 0, saves = 0;
+  await page.setRequestInterception(true);
+  page.on('request', r => {
+    const data = r.method() === 'POST' ? r.postData() || '' : '';
+    if (/"action":\s*"save"/.test(data)) saves++;
+    if (/"action":\s*"quote"/.test(data)) {
+      quoteAsked++;
+      setTimeout(() => r.respond({ status: 500, contentType: 'application/json', body: '{"error":"The test made this fail."}' }), 1000);
+    } else r.continue();
+  });
+  await openEditor(page, 'sleep');
+  const before = read(work, 'articles/sleep.md');
+  await retype(page, await page.$('main > h1'), 'Sleep changed');
+  await (await button(page, 'main > .ed-add button', 'Passage from a post')).click();
+  await page.waitForFunction(() => window.POSTS && document.querySelector('.ed-post'));
+  await (await page.$('.ed-post .ed-postfoot button')).click();
+  await page.click('.ed-save');
+  await sleep(2500);
+  const s = await page.$eval('.ed-status', e => ({ text: e.textContent, bad: e.classList.contains('bad') }));
+  record('1: the status says "Not saved" in the fault style', quoteAsked === 1 && s.text.startsWith('Not saved') && s.bad, { quoteAsked: 1, text: 'Not saved…', bad: true }, { quoteAsked, ...s });
+  same('1: no save request goes out', saves, 0);
+  sameText('1: the file is unchanged', read(work, 'articles/sleep.md'), before);
+  await caretEnd(await page.$('main > h1'));
+  await page.keyboard.type('!');
+  const free = await page.evaluate(() => ({ busy: !!window.__editor.state.busy, dimmed: document.body.classList.contains('ed-busy'), title: document.querySelector('main > h1').textContent, selectOff: document.querySelector('.ed-meta select').disabled }));
+  record('1: the editor is usable again', !free.busy && !free.dimmed && free.title === 'Sleep changed!' && !free.selectOff, { busy: false, dimmed: false, title: 'Sleep changed!', selectOff: false }, free);
+  await page.keyboard.press('Backspace');
+  await saveAndReload(page);
+  same('1: the second Save sends one save request', saves, 1);
+  sameText('1: the second Save saves the title change only', read(work, 'articles/sleep.md'), before.replace(/^title: .*$/m, 'title: Sleep changed'));
+  same('1: the same number of passages as before', quoteLines(read(work, 'articles/sleep.md')), quoteLines(before));
+});
+
+await run('2', async () => {
+  const page = await withKey();
+  await openEditor(page, 'sleep');
+  await retype(page, await page.$('.ed-blocks > .blk[data-kind=heading] h2'), 'ends\\');
+  await saveAndReload(page);
+  const md = read(work, 'articles/sleep.md');
+  record('2: the file holds "## ends&#92;"', md.split('\n').includes('## ends&#92;'), '## ends&#92;', md.split('\n').filter(l => l.includes('ends')));
+  const shown = await page.evaluate(() => ({ h2: [...document.querySelectorAll('main h2')].map(x => x.textContent), hashes: [...document.querySelectorAll('main p')].map(x => x.textContent).filter(t => t.startsWith('##')) }));
+  record('2: the built page shows "ends\\" in an h2', shown.h2.includes('ends\\') && !shown.hashes.length, { h2: 'ends\\', hashes: [] }, shown);
+  await openEditor(page, 'sleep');
+  const h = await page.evaluate(() => {
+    const b = document.querySelector('.ed-blocks > .blk');
+    return { kind: b.dataset.kind, mode: b.dataset.mode || 'in place', text: b.querySelector('h2')?.textContent ?? b.querySelector('textarea')?.value };
+  });
+  record('2: the heading opens again in place', h.kind === 'heading' && h.mode !== 'raw' && h.text === 'ends\\', { kind: 'heading', mode: 'in place', text: 'ends\\' }, h);
+  sameText('2: serialise() equals the saved file', await serialise(page), md);
+});
+
+await run('3', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const before = await blockList(page);
+  await caretEnd(await textPara(page, 'The path'));
+  for (const line of ['~~~ one', 'between', '~~~ two']) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(line);
+  }
+  await saveAndReload(page);
+  const md = read(work, 'home.md');
+  record('3: the file holds the three paragraphs', md.includes('\n\n~~~ one\n\nbetween\n\n~~~ two\n\n'), '~~~ one / between / ~~~ two', md.split('\n').filter(l => /~~~|between$/.test(l)));
+  await openEditor(page, 'index');
+  same('3: the three open as text, none raw, and the blocks after keep their kinds', JSON.stringify(await blockList(page)), JSON.stringify([before[0], 'text', 'text', 'text', ...before.slice(1)]));
+  sameText('3: serialise() equals the saved file', await serialise(page), md);
+});
+
+await run('4', async () => {
+  const page = await withKey();
+  await openEditor(page, 'sleep');
+  const before = await blockList(page);
+  const code = '```\ncode\n\nmore\n```';
+  const md = read(work, 'articles/sleep.md').replace('## What it is\n\n', () => '## What it is\n\n' + code + '\n\n');
+  if (!md.includes(code)) throw new Error('the test did not add the code block');
+  fs.writeFileSync(`${work}/articles/sleep.md`, md);
+  await openEditor(page, 'sleep');
+  same('4: a code block opens as one raw block, and the blocks after it keep their kinds', JSON.stringify(await blockList(page)), JSON.stringify([before[0], 'raw (raw)', ...before.slice(1)]));
+  same('4: the raw block holds the whole code block', await page.$eval('.blk[data-mode=raw] textarea', t => t.value), code);
+  sameText('4: serialise() equals the file', await serialise(page), md);
+  const posts = page.posts.length;
+  await page.click('.ed-save');
+  await sleep(700);
+  same('4: Save with no change says "Nothing changed."', await page.$eval('.ed-status', e => e.textContent), 'Nothing changed.');
+  same('4: and sends nothing', page.posts.length, posts);
+  sameText('4: the file is unchanged', read(work, 'articles/sleep.md'), md);
+});
+
+// ---------- 6 to 8: the host can give the old version for a moment after a save
+
+// Save a change on `sleep`, and answer the first `stale` document requests after the save with the copy from before it.
+async function saveWithOldCopies(stale) {
+  execFileSync('python3', ['tools/build.py'], { cwd: work, env: { ...process.env, SITE_COMMIT: 'old-commit' }, stdio: 'ignore' });
+  const page = await withKey();
+  await openEditor(page, 'sleep');
+  const old = await page.evaluate(() => fetch('/sleep.html', { cache: 'no-store' }).then(r => r.text()));
+  if (!old.includes('<meta name="commit" content="old-commit">')) throw new Error('the old copy has no old commit');
+  const seen = { loads: [], commit: null };
+  let saved = false;
+  if (stale) await page.setRequestInterception(true);
+  page.on('response', async r => {
+    if (r.request().method() === 'POST' && r.url().includes('/api/edit')) { saved = true; seen.commit = (await r.json()).commit; }
+  });
+  page.on('request', r => {
+    const load = r.isNavigationRequest() && r.url().endsWith('/sleep.html') && saved;
+    if (load) seen.loads.push(Date.now());
+    if (!stale) return;
+    if (load && seen.loads.length <= stale) r.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: old });
+    else r.continue();
+  });
+  await retype(page, await page.$('.ed-blocks > .blk[data-kind=heading] h2'), 'What it is now');
+  await page.click('.ed-save');
+  return { page, seen };
+}
+const until = async (test, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await test()) return true; return false; };
+// The state of the page; null while it loads.
+const state = page => page.evaluate(() => document.readyState === 'complete' ? {
+  commit: document.querySelector('meta[name=commit]')?.content, edWant: sessionStorage.getItem('edWant'),
+  editing: document.body.classList.contains('editing'), heading: document.querySelector('main h2')?.textContent,
+} : null).catch(() => null);
+
+await run('6', async () => {
+  const { page, seen } = await saveWithOldCopies(1);
+  let first = null;
+  await until(async () => { const s = await state(page); if (s && !s.editing && s.commit === 'old-commit') first = s; return first; }, 20000);
+  record('6: the browser first shows the old copy', first, { commit: 'old-commit', heading: 'What it is' }, first);
+  await until(() => seen.loads.length >= 2, 8000);
+  const gap = seen.loads.length >= 2 ? seen.loads[1] - seen.loads[0] : null;
+  record('6: the page loads again by itself within about 5 s', gap !== null && gap <= 5500, 'a second load within 5 s', { msBetweenLoads: gap });
+  await until(async () => { const s = await state(page); return s && s.commit === seen.commit && s.edWant === null; }, 8000);
+  await sleep(5000);
+  const end = await state(page);
+  record('6: it ends on the saved version, edWant is gone, not in editing mode', end && end.commit === seen.commit && end.edWant === null && !end.editing && end.heading === 'What it is now',
+    { commit: seen.commit, edWant: null, editing: false, heading: 'What it is now' }, end);
+  same('6: no further load in the next 5 s (loads after the save)', seen.loads.length, 2);
+});
+
+await run('7', async () => {
+  const { page, seen } = await saveWithOldCopies(1000);
+  await until(() => seen.loads.length >= 6, 40000);
+  await sleep(7000);
+  same('7: with only old copies the page makes 5 extra loads, not more', seen.loads.length - 1, 5);
+  const end = await state(page);
+  record('7: the page stops with edWant gone', end && end.edWant === null && !end.editing && end.commit === 'old-commit', { commit: 'old-commit', edWant: null, editing: false }, end);
+  const errors = pageErrors.filter(e => e.group === '7');
+  record('7: no page error', !errors.length, [], errors);
+});
+
+await run('8', async () => {
+  const { page, seen } = await saveWithOldCopies(0);
+  await until(async () => { const s = await state(page); return s && !s.editing && s.commit === seen.commit; }, 20000);
+  await sleep(5000);
+  same('8: a normal save ends with exactly one load of the page', seen.loads.length, 1);
+  const end = await state(page);
+  record('8: the page shows the saved version and edWant is gone', end && end.commit === seen.commit && end.edWant === null, { commit: seen.commit, edWant: null }, end);
 });
 
 group = '';

@@ -11,6 +11,14 @@
   document.head.appendChild(css);
   let S = null, list, bar, statusEl, faultsEl, linkRow, titleEl, groupEl, orderEl, savedRange = null, linkA = null, removed = null;
 
+  // After a save, this browser loads the page again. For a moment the host can still give the version from before the save.
+  // The page then loads one more time, 5 times at most, until it shows the saved version.
+  const want = (sessionStorage.getItem('edWant') || '').split(' '), have = document.querySelector('meta[name=commit]');
+  if (want[0]) {
+    if (!have || have.content === want[0] || +want[1] >= 5) sessionStorage.removeItem('edWant');
+    else { sessionStorage.setItem('edWant', want[0] + ' ' + (+want[1] + 1)); setTimeout(() => { if (!S) location.reload(); }, 2000); }
+  }
+
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const button = (cls, text, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) { b.title = title; b.setAttribute('aria-label', title); } return b; };
   const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
@@ -104,7 +112,7 @@
     if (blk._mode === 'lock' || blk._mode === 'gap') return p.src;
     if (blk._mode === 'raw') return body.firstChild.value.replace(/\s+$/, '');
     if (p.kind === 'heading') {
-      const t = escText(body.firstChild.textContent.replace(/\s+/g, ' ').trim()).replace(/#+$/, m => m.replace(/#/g, '\\#'));
+      const t = escText(body.firstChild.textContent.replace(/\s+/g, ' ').trim()).replace(/#+$/, m => m.replace(/#/g, '\\#')).replace(/\\\\$/, '&#92;');
       return t ? '#'.repeat(blk._level) + ' ' + t : '';
     }
     const root = neat(body.firstChild.cloneNode(true));
@@ -415,18 +423,18 @@
         add.onclick = () => {
           if (frozen()) return;
           add.disabled = true;
-          const asked = api('POST', { action: 'quote', id: p.i, text: chosen() });
-          adds.push(asked);
-          asked.then(r => {
+          const asked = api('POST', { action: 'quote', id: p.i, text: chosen() }).then(r => {
             adds = adds.filter(a => a !== asked);
             add.disabled = false;
-            if (r.status !== 200) { add.textContent = r.data.error; return; }
+            if (r.status !== 200) { add.textContent = r.data.error; return false; }
             const blk = mount(r.data.piece, -1);
             list.insertBefore(blk, anchor && anchor.parentNode === list ? anchor.nextSibling : null);
             anchor = blk;
             add.textContent = 'Added';
             blk.scrollIntoView({ block: 'nearest' });
+            return true;
           });
+          adds.push(asked);
         };
       });
     }
@@ -504,7 +512,11 @@
       S.busy = true;
       hold(true);
       status('Saving…');
-      Promise.all(adds).then(() => { S.busy = false; hold(false); save(); });
+      Promise.all(adds).then(got => {
+        S.busy = false;
+        hold(false);
+        if (got.every(Boolean)) save(); else status('Not saved: a passage did not arrive. Add it again, or save without it.', true);
+      });
       return;
     }
     const title = titleEl.textContent.trim(), path = S.path || 'articles/' + slug(title) + '.md';
@@ -533,7 +545,7 @@
     if (n > 60) { status('Saved. Load the page again in a minute to see it.'); return; }
     setTimeout(() => fetch(url, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
       const m = t.match(/<meta name="commit" content="([^"]*)"/);
-      if (m && m[1] === commit) location.href = url; else wait(commit, url, n + 1);
+      if (m && m[1] === commit) { sessionStorage.setItem('edWant', commit + ' 0'); location.href = url; } else wait(commit, url, n + 1);
     }, () => wait(commit, url, n + 1)), 3000);
   }
 

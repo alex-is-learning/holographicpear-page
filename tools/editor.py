@@ -9,6 +9,9 @@ from posts import by_id, md_quote, squash
 PATH = re.compile(r"(home\.md|articles/([a-z0-9][a-z0-9-]{0,60})\.md)\Z")
 SOURCE_LINE = re.compile(r"\n> — \[[^\]\n]*\]\(https://(?:x|twitter)\.com/Pear_with_legs/status/\d+\)\s*\Z")
 LIST = re.compile(r"(\d+\.|[-*+])\s")
+# The first line of a code block, as the Markdown library reads it: three or more backticks, then at most one word.
+# A block ends at a line with the same backticks and nothing more. A line of ~~~ is plain text for the library.
+FENCE = re.compile(r"([ \t]*`{3,})[ \t]*[\w+-]*[ \t]*")
 MAX_BYTES = 60_000  # one page file. The largest article of the first 20 is about 8,000.
 CHANGED = "The page changed after you opened it. Copy your new text, open the page again, and put the text in."
 
@@ -40,13 +43,10 @@ def split(text):
             i += 1
             continue
         first, j = lines[i], i + 1
-        if first.startswith(("```", "~~~")):
-            end = next((k for k in range(j, n) if lines[k].startswith(first[:3])), None)
-            if end is None:  # no closing line: Markdown reads this as plain text, so it is one paragraph
-                while j < n and not blank(j):
-                    j += 1
-            else:
-                j = end + 1
+        fence = FENCE.fullmatch(first.rstrip("\n"))
+        end = fence and next((k for k in range(j, n) if lines[k].rstrip(" \t\n") == fence[1]), None)
+        if end is not None:
+            j = end + 1
         elif first.startswith(">"):
             while j < n and lines[j].startswith(">"):
                 j += 1
@@ -96,7 +96,7 @@ def render(piece, name):
         kind = "gap"
     elif LIST.match(src):
         kind = "list"
-    elif re.match(r"[#|`~\s]|<(?!(em|strong)>)|(-{3,}|\*{3,}|_{3,})\s*\Z", src):
+    elif re.match(r"[#|`\s]|<(?!(em|strong)>)|(-{3,}|\*{3,}|_{3,})\s*\Z", src):
         kind = "raw"
     else:
         kind = "text"
