@@ -1,7 +1,7 @@
 ---
 title: Sleep
 group: foundations
-order: 6.5
+order: 6
 ---
 
 ## What it is
