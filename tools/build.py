@@ -21,7 +21,7 @@ NAMES = {"base": "Foundations", "sense": "Sensitivity", "build": "Building", "cl
 RESERVED = {"index", "library"}
 GAP = "Nothing in the posts yet."
 SITE = "https://holographicpear-seed.vercel.app"
-CHANGES = "https://github.com/alex-is-learning/holographicpear-page/commits/main"  # the list of changes; "" removes the link from the side list
+REPO = "https://github.com/alex-is-learning/holographicpear-page"  # the repo on GitHub; "" removes the links to the list of changes and to the roadmap
 FOOT = "From the posts of Holographic Pear (@Pear_with_legs) on X and from his DMs. A draft, not listed in search engines."
 MD = {"break-on-newline": None, "tables": None, "fenced-code-blocks": None, "cuddled-lists": None, "middle-word-em": False}
 
@@ -140,7 +140,7 @@ def side(on):
     groups = "".join(
         f'<div class="grp {st}"><h2><i class="dot"></i>{NAMES[st]}</h2>{"".join(item(a["slug"], a["title"]) for a in articles if a["st"] == st)}</div>'
         for st in NAMES if any(a["st"] == st for a in articles))
-    more = f' <a href="{esc(CHANGES)}">See what changed</a>' if CHANGES else ""
+    more = f' <a href="{REPO}/commits/main">See what changed</a>' if REPO else ""
     return (f'<aside class="side"><a class="me" href="index.html"><img class="pear" src="pear.jpg" alt="" width="38" height="38"><span>Holographic Pear</span></a>'
             f'<p class="wip">Work in progress. Last changed {when}.{more}</p><details id="nav"><summary>Articles</summary><input id="find" type="search" placeholder="Find an article" autocomplete="off">'
             f'{item("index", home_title)}{groups}<div class="grp other">{item("library", "All posts")}</div></details>'
@@ -167,7 +167,7 @@ def page(name, title, body, og_text, tail="", cls=""):
 {side(name)}
 <main>
 {local(body)}
-<footer>{FOOT}</footer>
+<footer>{FOOT}{f' <a href="{REPO}/blob/main/ROADMAP.md">See the roadmap</a>' if REPO else ""}</footer>
 </main>
 </div>
 {tail}

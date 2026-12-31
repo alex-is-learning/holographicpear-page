@@ -67,6 +67,7 @@ order: 1
 |---|---|
 | `articles/` | The articles. Edit these. |
 | `home.md` | The first page (the path). Markdown with a `title` in the top block. Its lines are the owner's words from his messages, so they are not quote blocks. A line `[PLACEHOLDER — …]` marks a link that he has not given yet. The numbers of its four steps take the colours of four groups, by position, in `src/style.css` (`.home ol > li:nth-child`). |
+| `ROADMAP.md` | Things that could come next. The foot of each page links to it. Add an idea as a new heading. |
 | `src/` | The look (`style.css`), the side list (`side.js`), the search of the page with all posts (`library.js`) and his profile picture (`pear.jpg`). |
 | `data/map.json`, `data/journey.json` | Not on the site now. Claims of the form "X is needed for Y" and dated points, each with a post id and a quote. |
 | `data/items.json` | His posts, one item for each post or thread. Made by `tools/prep.py`. Do not edit. |
@@ -78,7 +79,7 @@ order: 1
 
 ## The side list
 
-Each article shows in the side list under its group, by `order`. The line "Last changed" takes the date of the last commit. The link "See what changed" beside it goes to the address in `CHANGES` in `tools/build.py`: the commits page of the repo on GitHub. If the repo moves to another account, change that address.
+Each article shows in the side list under its group, by `order`. The line "Last changed" takes the date of the last commit. The link "See what changed" beside it goes to the commits page of the repo on GitHub, and the link "See the roadmap" in the foot of each page goes to `ROADMAP.md` there. Both use the address in `REPO` in `tools/build.py`. If the repo moves to another account, change that address.
 
 ## Newer posts
 

@@ -14,6 +14,10 @@ Edit the file in `articles/`. Each change on the `main` branch publishes by itse
 
 Open this folder in Claude Code and say what you want. For example: "Add an article on sleep from my posts." The file `CLAUDE.md` gives Claude the rules, the file format and the commands.
 
+## What could come next
+
+See `ROADMAP.md`. The foot of each page links to it.
+
 ## Build it on your own computer
 
 ```

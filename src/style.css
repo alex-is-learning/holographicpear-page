@@ -45,6 +45,7 @@ blockquote{margin:0 0 1em;padding-left:14px;border-left:3px solid var(--line);co
 .gap{color:#777;font-style:italic}
 .turn{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin:56px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:16px}
 footer{margin-top:70px;font-size:13px;line-height:1.45;color:#6b6b66}
+footer a{color:inherit}
 table{border-collapse:collapse;margin:0 0 1em}
 td,th{border:1px solid var(--line);padding:5px 10px;text-align:left}
 pre{overflow:auto;background:var(--side);padding:10px 12px;border-radius:4px;font-size:14px}
