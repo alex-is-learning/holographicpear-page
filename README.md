@@ -4,9 +4,14 @@ A plain wiki made from the posts of Holographic Pear (@Pear_with_legs). One Mark
 
 ## Change an article
 
-On the site, click "Edit this page" (the pencil under the title). It opens the file of that page on GitHub. Change it there and commit, and the site shows the change in about a minute. You can also edit the file in `articles/` on your computer: each change on the `main` branch publishes by itself.
+On the site, click "Edit this page" (the pencil under the title).
 
-- Lines that start with `>` and end with a date link are a quotation of a post. The build refuses a change if those words are not exactly in that post.
+- **With an edit link.** Open your edit link one time in a browser. From then on, the pencil in that browser opens the page for editing right on the site: click in a line and write. "Save" publishes the change in about a minute. "+ New article" in the side list starts a new page.
+- **Without an edit link.** The pencil opens the file of that page on GitHub. Change it there and commit, and the site shows the change in about a minute.
+
+You can also edit the file in `articles/` on your computer: each change on the `main` branch publishes by itself.
+
+- Lines that start with `>` and end with a date link are a quotation of a post. The build refuses a change if those words are not exactly in that post. In the editor on the site a quotation is locked: you can move it, remove it, or add one from the posts ("Passage from a post"), whole or only the words that you select.
 - All other text in the file is yours. Write what you want there.
 - `*Nothing in the posts yet.*` marks a part that has no post yet. Replace it with your own text, or with a quotation.
 
@@ -27,6 +32,15 @@ open site/index.html
 ```
 
 Python 3.9 or later. No packages to install.
+
+## The editor on the site
+
+The edit link is the site address with a key at the end: `https://holographicpear-seed.vercel.app/#key=<key>`. Treat it as a password. The host (Vercel) holds two settings for it, and neither is in this repo:
+
+- `EDIT_KEY`: the key, or more than one with a comma between them. To end a link, remove its key and deploy again.
+- `GITHUB_TOKEN`: a fine-grained GitHub token for this one repo with "Contents: Read and write". The site saves with it.
+
+To try the editor on your own computer, run `python3 tools/serve.py` and open the address that it prints. `CLAUDE.md` has the detail.
 
 ## The visitor counter
 

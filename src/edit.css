@@ -23,12 +23,17 @@
 .blk:hover{border-left-color:#deded6}
 .blk:focus-within{border-left-color:var(--ink)}
 .blk[data-kind=passage]{cursor:default}
+.blk[data-kind=passage] > .ed-body{background:var(--side);border-radius:8px;padding:9px 10px;margin:0 -10px 12px}
+.blk[data-kind=passage] .passage{margin:0}
+.blk[data-kind=passage] .passage p:last-child{margin-bottom:0}
+.blk[data-kind=passage] .src::after{content:"";display:inline-block;width:11px;height:11px;margin-left:6px;vertical-align:-1px;background:#8a8a84;-webkit-mask:var(--lock) center/contain no-repeat;mask:var(--lock) center/contain no-repeat}
+.editing{--lock:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 7V5a4 4 0 0 1 8 0v2h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm2 0h4V5a2 2 0 0 0-4 0z'/%3E%3C/svg%3E")}
 .blk[data-kind=gap] .gap{cursor:text}
 .blk h2{margin-top:30px}
 .blk p:empty::before,.blk li:empty::before{content:"Write here";color:#b5b5ad}
 .blk h2:empty::before,.blk h3:empty::before{content:"Heading";color:#b5b5ad}
-.ed-ctl{position:absolute;top:-15px;right:0;z-index:2;display:none;gap:3px}
-.blk:hover > .ed-ctl,.blk:focus-within > .ed-ctl{display:flex}
+.ed-ctl{position:absolute;top:0;left:100%;z-index:2;display:none;gap:3px;padding-left:14px}
+.blk:hover > .ed-ctl,.blk:focus-within > .ed-ctl,.blk.sel > .ed-ctl{display:flex}
 .ed-ctl button{width:28px;height:26px;padding:0;font:15px/1 inherit;border:1px solid #cfcfc6;border-radius:5px;background:#fff;color:#444;cursor:pointer}
 .ed-ctl button:hover{background:var(--ink);border-color:var(--ink);color:#fff}
 .ed-raw{display:block;width:100%;font:13.5px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:8px 10px;border:1px solid #cfcfc6;border-radius:6px;background:#fbfbf8;color:var(--ink);resize:vertical;margin-bottom:1em}
@@ -36,7 +41,7 @@
 .ed-add{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 20px}
 main > .ed-add{margin-top:30px;padding-top:16px;border-top:1px solid var(--line)}
 .ed-saved .ed-ctl,.ed-saved .ed-add,.ed-saved .ed-bar button{display:none !important}
-.ed-pick{position:fixed;top:0;right:0;bottom:0;width:min(470px,100vw);z-index:20;display:flex;flex-direction:column;background:#fff;border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.09)}
+.ed-pick{position:fixed;top:0;right:0;bottom:0;width:clamp(330px,calc(100vw - 1012px),470px);z-index:20;display:flex;flex-direction:column;background:#fff;border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.09)}
 .ed-pickhead{display:flex;gap:6px;padding:12px 12px 8px}
 .ed-pickhead input{flex:1;min-width:0;font:inherit;font-size:15px;padding:7px 10px;border:1px solid #cfcfc6;border-radius:6px}
 .ed-hint{font-size:13.5px;color:var(--muted);margin:0 12px 8px}
@@ -45,7 +50,15 @@ main > .ed-add{margin-top:30px;padding-top:16px;border-top:1px solid var(--line)
 .ed-posttext{white-space:pre-wrap;font-size:15px;line-height:1.5;max-height:11em;overflow:auto}
 .ed-posttext hr{border:0;border-top:1px dashed #cfcfc6;margin:.6em 0}
 .ed-postfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:var(--muted);margin-top:8px}
+/* A window with no free margin at the right: the buttons of a block show over it, and only for the block that is selected. */
+@media (max-width:1160px){
+  .ed-ctl{top:0;left:auto;right:0;padding-left:0}
+  .blk:hover > .ed-ctl{display:none}
+  .blk.sel > .ed-ctl,.blk:focus-within > .ed-ctl{display:flex}
+  .blk.sel,.blk:focus-within{padding-top:32px}
+}
 @media (max-width:860px){
+  .ed-pick{width:100vw}
   .ed-bar{margin-top:-8px}
   .ed-status{order:9;flex-basis:100%}
   .blk{margin-left:-11px;padding-left:8px}

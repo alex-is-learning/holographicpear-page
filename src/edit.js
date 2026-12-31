@@ -99,7 +99,7 @@
     const c = el('div', 'ed-ctl');
     c.contentEditable = 'false';
     [['up', '↑', 'Move up'], ['down', '↓', 'Move down'], ['add', '+', 'Add a block below'], ['del', '×', 'Remove']].forEach(b => {
-      const x = button('ed-' + b[0], b[1], b[2]);
+      const x = button('', b[1], b[2]);
       x.dataset.act = b[0];
       c.appendChild(x);
     });
@@ -294,7 +294,9 @@
 
   function onClick(e) {
     const act = e.target.dataset && e.target.dataset.act, blk = blockOf(e.target);
+    list.querySelectorAll('.blk.sel').forEach(b => b.classList.remove('sel'));   // a tap selects a block, so that its buttons show on a phone
     if (!blk) return;
+    blk.classList.add('sel');
     if (!act) {
       if (blk._mode === 'gap') {                                 // a gap becomes a place to write
         blk._mode = 'wys';

@@ -1,0 +1,509 @@
+// A browser test of the editor in the site. Run it with checks/editor-on-box.sh.
+// It expects clean/ (a copy of the repo) beside it. Each group of checks gets a fresh copy in work/ and its own server.
+import puppeteer from 'puppeteer-core';
+import fs from 'node:fs';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url)).replace(/\/$/, '');
+const clean = `${here}/clean`, work = `${here}/work`, out = `${here}/out`;
+const PORT = 8123, BASE = `http://127.0.0.1:${PORT}`, KEY = 'local-key-of-this-computer';
+const ONLY = (process.env.ONLY || '').split('').filter(Boolean);
+fs.mkdirSync(out, { recursive: true });
+
+const results = [], pageErrors = [];
+let server = null, context = null, group = '';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const read = (dir, f) => fs.readFileSync(`${dir}/${f}`, 'utf8');
+const record = (name, pass, expected, actual) => {
+  results.push({ name, pass: !!pass, expected, actual });
+  console.log(`${pass ? 'pass' : 'FAIL'}  ${name}`);
+};
+const same = (name, actual, expected) => record(name, actual === expected, expected, actual);
+
+function firstDiff(a, b) {
+  const x = a.split('\n'), y = b.split('\n');
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) return { line: i + 1, expected: x[i] ?? null, actual: y[i] ?? null };
+  return null;
+}
+const sameText = (name, actual, expected) => record(name, actual === expected, 'the same text, character for character',
+  actual === expected ? 'the same text' : { firstDifference: firstDiff(expected, actual), wholeActual: actual });
+const udiff = (a, b) => spawnSync('diff', ['-u', a, b], { encoding: 'utf8' }).stdout;
+const py = script => {
+  const r = spawnSync('python3', [script], { cwd: work, encoding: 'utf8' });
+  return { code: r.status, out: (r.stdout + r.stderr).trim() };
+};
+const buildAndCheck = name => {
+  for (const s of ['tools/build.py', 'tools/check_quotes.py']) {
+    const r = py(s);
+    record(`${name}: ${s} exits 0`, r.code === 0, 0, r);
+  }
+};
+
+async function startServer() {
+  execFileSync('rsync', ['-a', '--delete', `${clean}/`, `${work}/`]);
+  server = spawn('python3', ['tools/serve.py', String(PORT)], { cwd: work, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, EDIT_KEY: KEY } });
+  let log = '';
+  server.stdout.on('data', d => { log += d; });
+  server.stderr.on('data', d => { log += d; });
+  for (let i = 0; i < 300; i++) {
+    if (server.exitCode !== null) throw new Error('the server stopped: ' + log);
+    if (log.includes(`Open ${BASE}`)) {
+      await sleep(400);
+      if (server.exitCode !== null) throw new Error('the server stopped: ' + log);
+      return;
+    }
+    await sleep(100);
+  }
+  throw new Error('the server gave no address: ' + log);
+}
+async function stopServer() {
+  if (!server || server.exitCode !== null) return;
+  const gone = new Promise(r => server.once('exit', r));
+  server.kill();
+  await gone;
+}
+process.on('exit', () => { if (server && server.exitCode === null) server.kill(); });
+
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] });
+
+async function newPage({ width = 1409, height = 749, expectHttp = false } = {}) {
+  const page = await context.newPage();
+  await page.setViewport({ width, height, deviceScaleFactor: 1 });
+  page.setDefaultTimeout(15000);
+  page.dialogs = [];
+  page.requests = [];
+  const g = group;
+  page.on('dialog', d => { page.dialogs.push(d.type()); d.accept(); });
+  page.posts = [];
+  page.on('request', r => { page.requests.push(r.url()); if (r.method() === 'POST') page.posts.push(r.url()); });
+  page.on('pageerror', e => pageErrors.push({ group: g, url: page.url(), error: String(e) }));
+  page.on('console', m => {
+    if (m.type() !== 'error') return;
+    if (expectHttp && /Failed to load resource.*status of (400|401|409|422)/.test(m.text())) return;
+    pageErrors.push({ group: g, url: page.url(), error: m.text(), at: m.location()?.url });
+  });
+  return page;
+}
+
+async function withKey(opts) {
+  const page = await newPage(opts);
+  await page.goto(`${BASE}/#key=${KEY}`, { waitUntil: 'load' });
+  await page.waitForFunction(() => localStorage.getItem('editKey'), { timeout: 5000, polling: 100 });
+  await page.waitForSelector('.ed-on');
+  return page;
+}
+async function openEditor(page, name) {
+  await page.goto(`${BASE}/${name}.html`, { waitUntil: 'load' });
+  await page.waitForSelector('.ed-on');
+  await page.click('a.edit');
+  await page.waitForSelector('.ed-save');
+  await page.waitForFunction(() => window.__editor);
+}
+const serialise = page => page.evaluate(() => window.__editor.serialise());
+const shot = (page, name) => page.screenshot({ path: `${out}/${name}`, captureBeyondViewport: false });
+
+// The element that `find` returns in the page, or an error that names what is missing.
+async function element(page, find, what, ...args) {
+  const h = await page.evaluateHandle(find, ...args);
+  const e = h.asElement();
+  if (!e) throw new Error('not on the page: ' + what);
+  return e;
+}
+const textPara = (page, start) => element(page, s => [...document.querySelectorAll('.ed-blocks > .blk[data-kind=text] > .ed-body > p')].find(p => p.textContent.startsWith(s)), 'paragraph ' + start, start);
+
+// Put the caret at 'end', or select [from, to) of the first text node that holds `needle`.
+const caretEnd = el => el.evaluate(n => {
+  n.scrollIntoView({ block: 'center' });
+  n.focus();
+  (n.closest('[contenteditable]') || n).focus();
+  const r = document.createRange();
+  r.selectNodeContents(n);
+  r.collapse(false);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+});
+const selectIn = (el, needle, from = 0, to = needle.length) => el.evaluate((n, needle, from, to) => {
+  n.scrollIntoView({ block: 'center' });
+  (n.closest('[contenteditable]') || n).focus?.();
+  const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+  let t;
+  while ((t = w.nextNode())) {
+    const k = t.nodeValue.indexOf(needle);
+    if (k < 0) continue;
+    const r = document.createRange();
+    r.setStart(t, k + from);
+    r.setEnd(t, k + to);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    return;
+  }
+  throw new Error('no text node holds ' + needle);
+}, needle, from, to);
+
+// Click a control of a block as a person does: move the mouse to the block, then click the button that shows.
+async function control(page, blk, act) {
+  await blk.evaluate(b => b.scrollIntoView({ block: 'center' }));
+  await blk.hover();
+  const b = await blk.$(`:scope > .ed-ctl [data-act=${act}]`);
+  const hit = await b.evaluate(x => {
+    const r = x.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return t === x ? null : (t ? t.tagName + '.' + t.className : 'nothing');
+  });
+  if (hit) throw new Error(`the "${act}" button cannot be clicked: ${hit} is on top of it`);
+  await b.click();
+}
+const blocks = (page, kind) => page.$$(`.ed-blocks > .blk[data-kind=${kind}]`);
+const button = (page, scope, text) => element(page, (s, t) => [...document.querySelectorAll(s)].find(b => b.textContent === t), `button "${text}"`, scope, text);
+
+async function saveAndReload(page, pictureName) {
+  await page.click('.ed-save');
+  await page.waitForFunction(() => /^Saved|Not saved/.test(document.querySelector('.ed-status')?.textContent || '') || !document.querySelector('.ed-faults')?.hidden);
+  const status = await page.evaluate(() => ({ status: document.querySelector('.ed-status')?.textContent, faults: document.querySelector('.ed-faults')?.textContent }));
+  if (pictureName) await shot(page, pictureName);
+  if (!/^Saved/.test(status.status)) throw new Error('the save was refused: ' + JSON.stringify(status));
+  await page.waitForFunction(() => !document.body.classList.contains('editing') && document.readyState === 'complete'
+    && /^local-/.test(document.querySelector('meta[name=commit]')?.content || ''), { timeout: 30000 });
+  return page.evaluate(() => document.querySelector('meta[name=commit]').content);
+}
+
+async function run(letter, fn) {
+  if (ONLY.length && !ONLY.includes(letter)) return;
+  group = letter;
+  try {
+    await startServer();
+    context = await browser.createBrowserContext();
+    await fn();
+  } catch (e) {
+    record(`${letter}: the group ran to its end`, false, 'no error in the test run', String(e.stack || e));
+  } finally {
+    if (context) await context.close().catch(() => {});
+    context = null;
+    await stopServer();
+  }
+}
+
+// ---------- A, B
+
+await run('A', async () => {
+  const page = await newPage();
+  await page.goto(`${BASE}/feldenkrais.html`, { waitUntil: 'networkidle0' });
+  const asked = page.requests.filter(u => /edit\.(js|css)/.test(u));
+  record('A: no request for edit.js or edit.css', !asked.length, [], asked);
+  const href = await page.$eval('a.edit', a => a.href);
+  record('A: the pencil is a link to the file on GitHub', href.endsWith('/edit/main/articles/feldenkrais.md'), '…/edit/main/articles/feldenkrais.md', href);
+  same('A: no .ed-on in the side list', await page.$$eval('.ed-on', e => e.length), 0);
+});
+
+await run('B', async () => {
+  const page = await withKey();
+  const s = await page.evaluate(() => ({ hash: location.hash, key: localStorage.getItem('editKey'), on: !!document.querySelector('.side .ed-on') }));
+  same('B: the key leaves the address', s.hash, '');
+  same('B: localStorage.editKey is set', s.key, KEY);
+  record('B: .ed-on is in the side list', s.on, true, s.on);
+  await openEditor(page, 'feldenkrais');
+  const p = await page.$$eval('.blk[data-kind=passage]', b => ({ passages: b.length, editable: b.filter(x => [...x.querySelectorAll('.ed-body, .ed-body *')].some(n => n.isContentEditable)).length }));
+  record('B: the editor shows and no passage is editable', p.passages > 0 && !p.editable, { editable: 0 }, p);
+});
+
+await run('B', async () => {
+  const page = await newPage({ expectHttp: true });
+  const answered = page.waitForResponse(r => r.url().includes('/api/edit'), { timeout: 5000 }).then(r => r.status(), () => 'no request');
+  await page.goto(`${BASE}/#key=${'w'.repeat(26)}`, { waitUntil: 'load' });
+  const status = await answered;
+  await sleep(700);
+  const s = await page.evaluate(() => ({ key: localStorage.getItem('editKey'), on: !!document.querySelector('.ed-on') }));
+  record('B: a wrong key in the address is not stored', s.key === null && !s.on, { key: null, on: false }, { ...s, checkStatus: status });
+});
+
+// ---------- C
+
+await run('C', async () => {
+  const page = await withKey();
+  const files = ['home.md', ...fs.readdirSync(`${work}/articles`).filter(f => f.endsWith('.md')).sort().map(f => 'articles/' + f)];
+  same('C: the count of page files', files.length, 21);
+  for (const f of files) {
+    try {
+      await openEditor(page, f === 'home.md' ? 'index' : f.slice(9, -3));
+      sameText(`C: round trip ${f}`, await serialise(page), read(work, f));
+      const raw = await page.$$eval('.blk[data-mode=raw]', b => b.map(x => x.querySelector('textarea').value));
+      record(`C: no raw blocks in ${f}`, !raw.length, 0, raw.length ? { count: raw.length, blocks: raw } : 0);
+    } catch (e) {
+      record(`C: round trip ${f}`, false, 'the editor opens', String(e.message));
+    }
+  }
+});
+
+// ---------- the two new refusals
+
+await run('S', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  await page.click('.ed-save');
+  await sleep(700);
+  const status = await page.$eval('.ed-status', e => e.textContent);
+  record('S: Save with no change says "Nothing changed." and sends nothing', status === 'Nothing changed.' && !page.posts.length, { status: 'Nothing changed.', posts: 0 }, { status, posts: page.posts.length });
+  const before = await serialise(page);
+  await selectIn(await textPara(page, 'Keep cycling'), 'interior');
+  await page.click('.ed-l');
+  await page.waitForSelector('.ed-link:not([hidden]) input');
+  await page.keyboard.type('javascript:alert(1)');
+  await page.keyboard.press('Enter');
+  await sleep(200);
+  const said = await page.evaluate(() => [document.querySelector('.ed-status').textContent, document.querySelectorAll('main a[href^="javascript:"]').length]);
+  const after = await serialise(page);
+  record('S: the link box refuses a javascript: address', after === before && !said[1] && said[0] === 'This address cannot be a link.', 'no change, status "This address cannot be a link."', { status: said[0], links: said[1], diff: firstDiff(before, after) });
+});
+
+// ---------- D
+
+await run('D', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  await shot(page, 'desk-home-editor.png');
+  const before = read(clean, 'home.md');
+  const second = (await page.$$('.ed-blocks > .blk[data-kind=text] > .ed-body > p'))[1];
+  const secondText = await second.evaluate(p => p.textContent);
+  await caretEnd(second);
+  await page.keyboard.type(' Test words.');
+  await caretEnd(await element(page, () => [...document.querySelectorAll('.blk[data-kind=heading] h2')].find(h => h.textContent === 'The attitude'), 'heading The attitude'));
+  await page.keyboard.type(' now');
+  const line = before.split('\n').find(l => l.startsWith(secondText.slice(0, 30)));
+  const want = before.replace(line, line + ' Test words.').replace('## The attitude\n', '## The attitude now\n');
+  await saveAndReload(page, 'desk-saved.png');
+  const got = read(work, 'home.md');
+  record('D: the saved file differs in exactly the two edited lines', got === want, udiff(`${clean}/home.md`, `${clean}/home.md`) || `${line} Test words. / ## The attitude now`, udiff(`${clean}/home.md`, `${work}/home.md`));
+});
+
+// ---------- E
+
+await run('E', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const before = read(work, 'home.md');
+  const para = await textPara(page, 'Keep cycling');
+  await selectIn(para, 'foundation');
+  await page.click('.ed-b');
+  await selectIn(para, 'playground');
+  await page.click('.ed-i');
+  await selectIn(para, 'interior');
+  await page.click('.ed-l');
+  await page.waitForSelector('.ed-link:not([hidden]) input');
+  await page.keyboard.type('metta');
+  await page.keyboard.press('Enter');
+  const want = before.replace('foundation and', '**foundation** and').replace('playground', '*playground*').replace('your interior', 'your [interior](metta)');
+  sameText('E: bold, italic and link in serialise(), and no other change', await serialise(page), want);
+  await saveAndReload(page);
+  sameText('E: the saved file', read(work, 'home.md'), want);
+  const link = await page.$$eval('main a', a => a.filter(x => x.textContent === 'interior').map(x => x.getAttribute('href')));
+  same('E: the built page links the word to the article', link.join(), 'metta.html');
+  buildAndCheck('E');
+});
+
+// ---------- F
+
+await run('F', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const before = read(work, 'home.md');
+  const first = '1. Do Feldenkrais for a month until you have sufficient sensitivity,';
+  await caretEnd(await element(page, () => document.querySelector('.blk[data-kind=list] ol > li:first-child > p:first-child') || document.querySelector('.blk[data-kind=list] ol > li:first-child'), 'numbered list'));
+  await page.keyboard.type(' Test.');
+  const want = before.replace(first, first + ' Test.');
+  sameText('F: numbered list, only the first line of item 1 changes', await serialise(page), want);
+  const last = '- The purpose is to become as sensitive to your body as possible.';
+  await caretEnd(await element(page, () => { const li = document.querySelector('.blk[data-kind=list] ul > li:last-child'); return li && (li.querySelector('p:last-of-type') || li); }, 'bullet list'));
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('New point');
+  sameText('F: bullet list, Enter adds one line "- New point"', await serialise(page), want.replace(last, last + '\n- New point'));
+});
+
+// ---------- G
+
+await run('G', async () => {
+  const page = await withKey();
+  const before = read(clean, 'home.md');
+  const line = before.split('\n').find(l => l.startsWith('Keep cycling'));
+  for (const [label, needle, from] of [['caret after a space', 'now you have', 0], ['caret before a space', ' now you have', 0]]) {
+    await openEditor(page, 'index');
+    const para = await textPara(page, 'Keep cycling');
+    const count = await page.$$eval('.ed-blocks > .blk', b => b.length);
+    await selectIn(para, needle, from, from);
+    await page.keyboard.press('Enter');
+    const k = line.indexOf(needle);
+    same(`G: ${label}: Enter gives one more block`, await page.$$eval('.ed-blocks > .blk', b => b.length), count + 1);
+    sameText(`G: ${label}: two paragraphs with one blank line`, await serialise(page), before.replace(line, line.slice(0, k).trimEnd() + '\n\n' + line.slice(k).trimStart()));
+    await page.keyboard.press('Backspace');
+    sameText(`G: ${label}: Backspace gives the original text again`, await serialise(page), before);
+  }
+});
+
+// ---------- H
+
+await run('H', async () => {
+  const page = await withKey();
+  await openEditor(page, 'feldenkrais');
+  await (await blocks(page, 'passage'))[0].hover();
+  await shot(page, 'desk-feldenkrais-editor.png');
+  const before = read(work, 'articles/feldenkrais.md');
+  const quotes = t => t.trim().split(/\n\n+/).filter(b => b.startsWith('>'));
+  const [q1, q2, q3] = quotes(before);
+  await control(page, (await blocks(page, 'passage'))[0], 'down');
+  const moved = await serialise(page);
+  sameText('H: "down" swaps the first two quote blocks and changes nothing else', moved, before.replace(q1, '\u0000').replace(q2, () => q1).replace('\u0000', () => q2));
+  await control(page, (await blocks(page, 'passage'))[2], 'del');
+  const deleted = await serialise(page);
+  record('H: "del" removes the passage', !deleted.includes(q3) && quotes(deleted).length === quotes(moved).length - 1,
+    { quoteBlocks: quotes(moved).length - 1, gone: q3 }, { quoteBlocks: quotes(deleted).length, stillThere: deleted.includes(q3) });
+  await (await button(page, '.ed-status a', 'Put it back')).click();
+  sameText('H: "Put it back" gives the text before the delete', await serialise(page), moved);
+});
+
+// ---------- I
+
+await run('I', async () => {
+  const page = await withKey();
+  const figures = () => (read(work, 'site/sleep.html').match(/<figure class="passage"/g) || []).length;
+  const n0 = figures();
+  await openEditor(page, 'sleep');
+  const passagesBefore = (await blocks(page, 'passage')).length;
+  await control(page, (await blocks(page, 'heading'))[0], 'add');
+  await (await button(page, '.ed-blocks > .ed-add button', 'Passage from a post')).click();
+  await page.waitForSelector('.ed-pick input');
+  await page.waitForFunction(() => window.POSTS && document.querySelector('.ed-post'));
+  await page.click('.ed-pick input');
+  await page.keyboard.type('sleep');
+  await shot(page, 'desk-picker.png');
+  const cards = await page.$$('.ed-post');
+  await (await cards[0].$('.ed-postfoot button')).click();
+  await page.waitForFunction(() => document.querySelector('.ed-post .ed-postfoot button').textContent !== 'Add this post');
+  const said = await cards[0].$eval('.ed-postfoot button', b => b.textContent);
+  same('I: "Add this post" on the first card', said, 'Added');
+  const afterHeading = await page.evaluate(() => document.querySelector('.ed-blocks > .blk[data-kind=heading]').nextElementSibling?.dataset.kind);
+  same('I: the new passage is after the heading', afterHeading, 'passage');
+  same('I: one more passage block', (await blocks(page, 'passage')).length, passagesBefore + 1);
+
+  const words = await cards[1].evaluate(card => {
+    const w = document.createTreeWalker(card.querySelector('.ed-posttext'), NodeFilter.SHOW_TEXT);
+    let t;
+    while ((t = w.nextNode())) {
+      const m = [...t.nodeValue.matchAll(/[^ \n]+/g)];
+      if (m.length < 8) continue;
+      card.scrollIntoView({ block: 'nearest' });
+      const r = document.createRange();
+      r.setStart(t, m[1].index);
+      r.setEnd(t, m[7].index + m[7][0].length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      card.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      return getSelection().toString();
+    }
+    return null;
+  });
+  if (!words) throw new Error('the second card has no text node of 8 words');
+  await sleep(100);
+  const btn = await cards[1].$('.ed-postfoot button');
+  same('I: with words selected the button reads "Add the selected words"', await btn.evaluate(b => b.textContent), 'Add the selected words');
+  await btn.click();
+  await page.waitForFunction(() => !/^Add (this post|the selected words)$/.test(document.querySelectorAll('.ed-post .ed-postfoot button')[1].textContent));
+  same('I: the second card says Added', await btn.evaluate(b => b.textContent), 'Added');
+  const second = await page.evaluate(() => {
+    const k = document.querySelector('.ed-blocks > .blk[data-kind=heading]').nextElementSibling.nextElementSibling;
+    const q = k.querySelector('blockquote').cloneNode(true);
+    q.querySelector('a.src')?.remove();
+    return { kind: k.dataset.kind, text: q.textContent };
+  });
+  const sq = s => s.replace(/\s+/g, '');
+  record('I: the second new passage holds only the selected words', second.kind === 'passage' && sq(second.text) === sq(words), words, second);
+  await page.click('.ed-pickhead button');
+  await saveAndReload(page);
+  buildAndCheck('I');
+  same('I: the built page has 2 more figure.passage', figures(), n0 + 2);
+});
+
+// ---------- J
+
+await run('J', async () => {
+  const page = await withKey();
+  await page.click('a.ed-new');
+  await page.waitForSelector('.ed-save');
+  await page.keyboard.type('Editor test');
+  await page.select('.ed-meta select', 'clearing');
+  await page.click('.ed-meta input', { count: 3 });
+  await page.keyboard.type('9');
+  await page.click('.blk[data-kind=gap] .gap');
+  await page.keyboard.type('My own line.');
+  await shot(page, 'desk-new-article.png');
+  await saveAndReload(page);
+  const f = `${work}/articles/editor-test.md`;
+  record('J: articles/editor-test.md exists', fs.existsSync(f), true, fs.existsSync(f));
+  const t = fs.readFileSync(f, 'utf8');
+  const top = (t.match(/^---\n([\s\S]*?)\n---\n/) || [])[1] || '';
+  record('J: the top block', ['title: Editor test', 'group: clearing', 'order: 9'].every(l => top.split('\n').includes(l)), 'title: Editor test, group: clearing, order: 9', top);
+  record('J: the line is under "## What it is"', /## What it is\n\nMy own line\.\n\n## How to do it/.test(t), '## What it is\n\nMy own line.\n\n## How to do it', t);
+  same('J: the browser arrives at the new page', await page.evaluate(() => location.pathname), '/editor-test.html');
+  const names = await page.$$eval('.side .item', a => a.map(x => x.textContent));
+  record('J: the side list shows "Editor test"', names.includes('Editor test'), 'Editor test', names);
+  buildAndCheck('J');
+});
+
+// ---------- K
+
+await run('K', async () => {
+  const page = await withKey({ expectHttp: true });
+  const call = (method, query, key, body) => page.evaluate(async (method, query, key, body) => {
+    const r = await fetch('/api/edit' + query, { method, headers: key ? { 'X-Edit-Key': key } : {}, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, body: await r.json() };
+  }, method, query, key, body);
+  const status = (name, r, code) => record(name, r.status === code, code, { status: r.status, error: r.body.error, faults: r.body.faults });
+  status('K: wrong key gives 401', await call('GET', '?path=articles/sleep.md', 'x'.repeat(26)), 401);
+  status('K: no key header gives 401', await call('GET', '?path=articles/sleep.md', null), 401);
+  status('K: GET ../vercel.json gives 400', await call('GET', '?path=../vercel.json', KEY), 400);
+  status('K: GET tools/build.py gives 400', await call('GET', '?path=tools/build.py', KEY), 400);
+  const got = await call('GET', '?path=articles/sleep.md', KEY);
+  const text = read(work, 'articles/sleep.md');
+  const bad = text.replace('massive force multiplier', 'huge force multiplier');
+  if (bad === text) throw new Error('the test did not find the words to change');
+  const r = await call('POST', '', KEY, { action: 'save', path: 'articles/sleep.md', sha: got.body.sha, content: bad });
+  status('K: a changed quote gives 422', r, 422);
+  record('K: the 422 answer has a fault text', r.body.faults?.length > 0, 'a fault text', r.body.faults);
+  record('K: the file is unchanged after 422', read(work, 'articles/sleep.md') === text, 'unchanged', firstDiff(text, read(work, 'articles/sleep.md')));
+  status('K: a stale sha gives 409', await call('POST', '', KEY, { action: 'save', path: 'articles/sleep.md', sha: '0'.repeat(40), content: text + '\nA line.\n' }), 409);
+  record('K: the file is unchanged after 409', read(work, 'articles/sleep.md') === text, 'unchanged', firstDiff(text, read(work, 'articles/sleep.md')));
+});
+
+// ---------- L
+
+await run('L', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const para = await textPara(page, 'Keep cycling');
+  const original = await para.evaluate(p => p.textContent);
+  await caretEnd(para);
+  await page.keyboard.type(' Not kept.');
+  await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('.ed-cancel')]);
+  record('L: Cancel asks before it drops the change', page.dialogs.includes('beforeunload'), 'a beforeunload dialog', page.dialogs);
+  const s = await page.evaluate(() => ({ editing: document.body.classList.contains('editing'), text: document.querySelector('main').textContent }));
+  record('L: the page loads again with the original text', !s.editing && s.text.includes(original) && !s.text.includes('Not kept.'), 'the original page', { editing: s.editing, hasChange: s.text.includes('Not kept.') });
+  sameText('L: the file is unchanged', read(work, 'home.md'), read(clean, 'home.md'));
+});
+
+// ---------- M
+
+await run('M', async () => {
+  const page = await withKey({ width: 390, height: 844 });
+  await openEditor(page, 'feldenkrais');
+  const over = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  same('M: no sideways overflow on a phone', await over(), 0);
+  const r = await page.$eval('.ed-save', b => { const r = b.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
+  record('M: the Save button is in the viewport', r.left >= 0 && r.top >= 0 && r.right <= 390 && r.bottom <= 844, 'inside 390×844', r);
+  await shot(page, 'phone-feldenkrais-editor.png');
+});
+
+group = '';
+await browser.close();
+record('no page errors and no console errors', !pageErrors.length, [], pageErrors);
+fs.writeFileSync(`${out}/report.json`, JSON.stringify(results, null, 1));
+const failed = results.filter(r => !r.pass);
+console.log(`\n${results.length} checks, ${failed.length} failed`);
+process.exit(failed.length ? 1 : 0);
