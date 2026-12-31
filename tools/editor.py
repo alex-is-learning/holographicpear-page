@@ -93,7 +93,7 @@ def render(piece, name):
         kind = "gap"
     elif LIST.match(src):
         kind = "list"
-    elif re.match(r"[#|<`~\s]|(-{3,}|\*{3,}|_{3,})\s*\Z", src):
+    elif re.match(r"[#|`~\s]|<(?!(em|strong)>)|(-{3,}|\*{3,}|_{3,})\s*\Z", src):
         kind = "raw"
     else:
         kind = "text"

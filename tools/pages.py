@@ -13,7 +13,9 @@ NAMES = {"base": "Foundations", "sense": "Sensitivity", "build": "Building", "cl
 RESERVED = {"index", "library"}
 GAP = "Nothing in the posts yet."
 REPO = "https://github.com/alex-is-learning/holographicpear-page"  # the repo on GitHub; "" removes the links to it: the pencil on each page, the list of changes, the roadmap
-MD = {"break-on-newline": None, "tables": None, "fenced-code-blocks": None, "cuddled-lists": None, "middle-word-em": False}
+MD = {"break-on-newline": None, "tables": None, "fenced-code-blocks": None, "cuddled-lists": None}
+# Code, the address of a link and an HTML tag: to_html leaves the underscores in these as they are.
+KEEP = re.compile(r"(^(?:```|~~~)[\s\S]*?^(?:```|~~~)[^\n]*$|`[^`\n]*`|\]\([^)\n]*\)|<[^>\n]*>)", re.M)
 NO_TOP = "the file must start with a block between two --- lines"
 
 
@@ -30,7 +32,11 @@ def text_of(h):
 
 
 def to_html(md):
-    return markdown2.markdown(md, extras=MD)
+    """Markdown to HTML. An underscore inside a word (snake_case, @Pear_with_legs) stays a plain character and does not start italics.
+    The "middle-word-em" option of the library did the same, but with it two bold parts in one paragraph came out wrong."""
+    parts = KEEP.split(md)
+    parts[0::2] = [re.sub(r"(?<=[^\W_])_+(?=[^\W_])", lambda m: "\\_" * len(m[0]), p) for p in parts[0::2]]
+    return markdown2.markdown("".join(parts), extras=MD)
 
 
 def top(text):

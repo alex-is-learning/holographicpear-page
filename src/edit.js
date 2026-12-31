@@ -9,7 +9,7 @@
   css.rel = 'stylesheet';
   css.href = 'edit.css';
   document.head.appendChild(css);
-  let S = null, list, bar, statusEl, faultsEl, linkRow, titleEl, groupEl, orderEl, savedRange = null, removed = null;
+  let S = null, list, bar, statusEl, faultsEl, linkRow, titleEl, groupEl, orderEl, savedRange = null, linkA = null, removed = null;
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const button = (cls, text, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) { b.title = title; b.setAttribute('aria-label', title); } return b; };
@@ -26,7 +26,39 @@
   // ---------- HTML of a block back to Markdown
 
   const escText = t => t.replace(/\u00a0/g, ' ').replace(/\n/g, '').replace(/([\\`*_])/g, '\\$1').replace(/&(?=[#\w]+;)/g, '&amp;').replace(/<(?=[a-zA-Z\/!?])/g, '&lt;');
-  const wrap = (inner, mark) => { const m = inner.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + mark + m[2] + mark + m[3] : inner; };
+  const kindOf = n => n.nodeType !== 1 ? '' : /^(STRONG|B)$/.test(n.tagName) ? 'b' : /^(EM|I)$/.test(n.tagName) ? 'i' : '';
+  const WORD = /[\p{L}\p{N}*_>]/u;
+
+  // Tidies a copy of a block before it becomes Markdown: two bold parts in a row become one, bold in bold becomes one, an empty part goes.
+  function neat(node, root) {
+    root = root || node;
+    node.normalize();
+    let c = node.firstChild;
+    while (c) {
+      const next = c.nextSibling, k = kindOf(c), prev = c.previousSibling;
+      if (c.nodeType === 1) {
+        let inside = false;
+        for (let p = c.parentNode; k && p && p !== root.parentNode; p = p.parentNode) if (kindOf(p) === k) inside = true;
+        if (inside) { while (c.firstChild) node.insertBefore(c.firstChild, c); c.remove(); return neat(node, root); }
+        if (k && prev && kindOf(prev) === k) { while (c.firstChild) prev.appendChild(c.firstChild); c.remove(); neat(prev, root); }
+        else if (k && !c.textContent && !c.querySelector('br')) c.remove();
+        else neat(c, root);
+      }
+      c = next;
+    }
+    node.normalize();
+    return node;
+  }
+
+  // Bold and italic are ** and * in Markdown. Where those marks do not work (inside a word, or next to another mark), the HTML tag is written.
+  function mark(c, inner, out) {
+    const m = inner.match(/^(\s*)([\s\S]*?)(\s*)$/), b = kindOf(c) === 'b', next = c.nextSibling;
+    if (!m[2]) return inner;
+    const nested = c.querySelector('strong,b,em,i') || c.parentNode.closest('strong,b,em,i');
+    const before = m[1] ? ' ' : out.slice(-1), after = m[3] || !next ? ' ' : next.nodeType === 3 ? next.nodeValue.slice(0, 1) : kindOf(next) ? '*' : ' ';
+    const marks = !nested && !WORD.test(before) && !WORD.test(after), t = b ? 'strong' : 'em', k = b ? '**' : '*';
+    return m[1] + (marks ? k + m[2] + k : '<' + t + '>' + m[2] + '</' + t + '>') + m[3];
+  }
 
   function inline(node, strict) {
     let out = '';
@@ -36,8 +68,7 @@
       const tag = c.tagName;
       if (tag === 'BR') { out += '\n'; return; }
       const inner = inline(c, strict);
-      if (tag === 'STRONG' || tag === 'B') out += wrap(inner, '**');
-      else if (tag === 'EM' || tag === 'I') out += wrap(inner, '*');
+      if (kindOf(c)) out += mark(c, inner, out);
       else if (tag === 'A' && c.getAttribute('href')) out += inner ? '[' + inner + '](' + c.getAttribute('href') + ')' : '';
       else if (strict) throw new Error('a part that this editor does not write: ' + tag);
       else out += (tag === 'DIV' || tag === 'P' ? '\n' : '') + inner;
@@ -47,7 +78,7 @@
 
   // Words at the start of a line that Markdown reads as a heading, a list or a quote get a backslash, so that they stay words.
   const tidy = md => md.replace(/[ \t]+\n/g, '\n').replace(/^\s+|\s+$/g, '')
-    .replace(/^(#{1,6}|[-+]|>)(?=\s|$)/gm, '\\$1').replace(/^>/gm, '\\>').replace(/^(\d+)\.(?=\s)/gm, '$1\\.').replace(/^(=+|-{2,})$/gm, '\\$1');
+    .replace(/^(#{1,6}|[-+]|>)(?=\s|$)/gm, '\\$1').replace(/^>/gm, '\\>').replace(/^(\d+)\.(?=\s)/gm, '$1\\.').replace(/^(=+|-{2,})$/gm, '\\$1').replace(/^\[(?=[^\]\n]*\]:)/gm, '\\[');
 
   function listMd(root, strict, mark) {
     const ordered = root.tagName === 'OL', items = [].slice.call(root.children);
@@ -73,8 +104,9 @@
     if (blk._mode === 'lock' || blk._mode === 'gap') return p.src;
     if (blk._mode === 'raw') return body.firstChild.value.replace(/\s+$/, '');
     if (p.kind === 'heading') { const t = body.firstChild.textContent.replace(/\s+/g, ' ').trim(); return t ? '#'.repeat(blk._level) + ' ' + t : ''; }
-    if (p.kind === 'list') return listMd(body.firstChild, strict, blk._mark);
-    const md = tidy(inline(body.firstChild, strict));
+    const root = neat(body.firstChild.cloneNode(true));
+    if (p.kind === 'list') return listMd(root, strict, blk._mark);
+    const md = tidy(inline(root, strict));
     return !md && blk._wasGap ? p.src : md;
   }
 
@@ -209,8 +241,23 @@
 
   // ---------- keys
 
+  // While a save is on its way, and after it, the page takes no change: words typed then would not be in the saved file.
+  const frozen = () => !!S && !!(S.busy || S.saved);
+  function hold(on) { [groupEl, orderEl].forEach(x => { if (x) x.disabled = on; }); document.body.classList.toggle('ed-busy', on); }
+
+  function between(e, leaf) {
+    const s = getSelection(), up = e.key === 'ArrowUp';
+    if (!s.rangeCount || !s.isCollapsed || e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return;
+    const r = s.getRangeAt(0).getClientRects()[0], box = leaf.getBoundingClientRect(), line = parseFloat(getComputedStyle(leaf).lineHeight) || 26;
+    if (r && (up ? r.top - box.top : box.bottom - r.bottom) > line * 0.8) return;       // not on the first or the last line
+    const all = [].slice.call(main.querySelectorAll('[contenteditable="true"], [contenteditable="plaintext-only"]')), to = all[all.indexOf(leaf) + (up ? -1 : 1)];
+    if (to) { e.preventDefault(); caret(to, up); }
+  }
+
   function onKey(e) {
+    if (frozen()) { if (!e.metaKey && !e.ctrlKey) e.preventDefault(); return; }
     const leaf = leafOf(e.target), blk = blockOf(e.target);
+    if (leaf && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { between(e, leaf); return; }
     if (!leaf || !blk || blk._mode !== 'wys') return;
     const kind = blk._piece.kind, inItem = kind === 'list', li = inItem && leaf.closest('li'), loose = inItem && leaf.tagName === 'P';
     if (e.key === 'Enter' && e.shiftKey && kind === 'heading') { e.preventDefault(); return; }
@@ -272,6 +319,7 @@
   function onPaste(e) {
     if (!leafOf(e.target)) return;
     e.preventDefault();
+    if (frozen()) return;
     document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n\s*/g, ' '));
   }
 
@@ -283,6 +331,7 @@
     [['text', 'Text'], ['heading', 'Heading'], ['list', 'List'], ['passage', 'Passage from a post']].forEach(k => {
       const b = button('', k[1]);
       b.onclick = () => {
+        if (frozen()) return;
         const at = anchor || list.lastElementChild;
         if (anchor) row.remove();
         if (k[0] === 'passage') picker(at); else after(at, k[0]);
@@ -295,7 +344,7 @@
   function onClick(e) {
     const act = e.target.dataset && e.target.dataset.act, blk = blockOf(e.target);
     list.querySelectorAll('.blk.sel').forEach(b => b.classList.remove('sel'));   // a tap selects a block, so that its buttons show on a phone
-    if (!blk) return;
+    if (!blk || frozen()) return;
     blk.classList.add('sel');
     if (!act) {
       if (blk._mode === 'gap') {                                 // a gap becomes a place to write
@@ -331,8 +380,8 @@
   function picker(anchor) {
     const old = document.querySelector('.ed-pick');
     if (old) old.remove();
-    const box = el('div', 'ed-pick'), head = el('div', 'ed-pickhead'), q = el('input'), close = button('', '×', 'Close'), out = el('div', 'ed-posts');
-    q.type = 'search';
+    const box = el('div', 'ed-pick'), head = el('div', 'ed-pickhead'), q = el('input'), close = button('', 'Close'), out = el('div', 'ed-posts');
+    q.type = 'text';
     q.placeholder = 'Search his posts';
     head.appendChild(q);
     head.appendChild(close);
@@ -360,6 +409,7 @@
         add.onmousedown = e => e.preventDefault();
         card.onmouseup = card.onkeyup = card.ontouchend = () => setTimeout(() => { add.textContent = chosen() ? 'Add the selected words' : 'Add this post'; }, 0);
         add.onclick = () => {
+          if (frozen()) return;
           add.disabled = true;
           api('POST', { action: 'quote', id: p.i, text: chosen() }).then(r => {
             add.disabled = false;
@@ -387,13 +437,14 @@
   }
   function format(cmd) {
     const s = getSelection(), leaf = s.rangeCount && leafOf(s.anchorNode);
-    if (leaf && leaf.contentEditable === 'true') document.execCommand(cmd);
+    if (leaf && leaf.contentEditable === 'true' && !frozen()) document.execCommand(cmd);
   }
   function linkStart() {
     const s = getSelection(), leaf = s.rangeCount && leafOf(s.anchorNode);
-    if (!leaf || leaf.contentEditable !== 'true') return;
+    if (!leaf || leaf.contentEditable !== 'true' || frozen()) return;
     savedRange = s.getRangeAt(0).cloneRange();
     const a = (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement).closest('a');
+    linkA = a && leaf.contains(a) ? a : null;
     linkRow.hidden = false;
     linkRow.firstChild.value = a ? a.getAttribute('href') : '';
     linkRow.firstChild.focus();
@@ -402,7 +453,12 @@
     const url = linkRow.firstChild.value.trim().replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
     if (/^(javascript|data|vbscript):/i.test(url)) { status('This address cannot be a link.', true); return; }
     linkRow.hidden = true;
-    if (!savedRange) return;
+    if (!savedRange || frozen()) return;
+    if (linkA) {                                   // the caret was in a link: change its address, or take the link away and keep its words
+      if (url) linkA.setAttribute('href', url); else linkA.replaceWith.apply(linkA, [].slice.call(linkA.childNodes));
+      linkA = savedRange = null;
+      return;
+    }
     const s = getSelection();
     s.removeAllRanges();
     s.addRange(savedRange);
@@ -415,7 +471,7 @@
     const title = titleEl.textContent.replace(/\s+/g, ' ').trim();
     if (!S.path) return '---\ntitle: ' + title + '\ngroup: ' + groupEl.value + '\norder: ' + (orderEl.value || 99) + '\n---';
     let src = S.top.src;
-    const set = (k, v) => { const re = new RegExp('^' + k + ':.*$', 'm'); src = re.test(src) ? src.replace(re, k + ': ' + v) : src.replace(/\n---$/, '\n' + k + ': ' + v + '\n---'); };
+    const set = (k, v) => { const re = new RegExp('^' + k + ':.*$', 'm'); src = re.test(src) ? src.replace(re, () => k + ': ' + v) : src.replace(/\n---$/, () => '\n' + k + ': ' + v + '\n---'); };
     if (title !== (S.meta.title || '')) set('title', title);
     if (groupEl && groupEl.value !== S.meta.group) set('group', groupEl.value);
     if (orderEl && orderEl.value !== (S.meta.order || '')) set('order', orderEl.value || 99);
@@ -441,10 +497,13 @@
     faults([]);
     if (!title || path === 'articles/.md') { status('Give the page a title first.', true); titleEl.focus(); return; }
     if (S.path && serialise() === S.first) { status('Nothing changed.'); return; }
+    const content = serialise();
     S.busy = true;
+    hold(true);
     status('Saving…');
-    api('POST', { action: 'save', path: path, sha: S.sha, content: serialise() }).then(r => {
+    api('POST', { action: 'save', path: path, sha: S.sha, content: content }).then(r => {
       S.busy = false;
+      hold(false);
       if (r.status !== 200) { status(r.data.error || 'Not saved.', true); faults(r.data.faults || []); return; }
       if (!r.data.commit) { status('Nothing changed.'); return; }
       S.saved = true;
@@ -495,7 +554,8 @@
     faultsEl.hidden = true;
     titleEl = editable(el('h1', '', S.meta.title || ''), true);
     titleEl.dataset.ph = 'Title';
-    titleEl.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); focusBlock(list.firstElementChild); } };
+    titleEl.onkeydown = e => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); focusBlock(list.firstElementChild); } };
+    main.addEventListener('beforeinput', e => { if (frozen()) e.preventDefault(); }, true);
     [bar, linkRow, faultsEl, titleEl].forEach(x => main.appendChild(x));
     groupEl = orderEl = null;
     if (d.path !== 'home.md') {
@@ -531,7 +591,7 @@
     api('GET', null, '?path=' + encodeURIComponent(path)).then(r => {
       pencil.classList.remove('busy');
       if (r.status === 401) { localStorage.removeItem('editKey'); location.href = pencil.href; return; }
-      if (r.status !== 200) { pencil.appendChild(el('span', 'ed-note', ' ' + r.data.error)); return; }
+      if (r.status !== 200) { const old = pencil.querySelector('.ed-note'); if (old) old.remove(); pencil.appendChild(el('span', 'ed-note', ' ' + r.data.error)); return; }
       start(r.data);
     });
   }

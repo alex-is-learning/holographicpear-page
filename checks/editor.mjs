@@ -357,6 +357,10 @@ await run('H', async () => {
     { quoteBlocks: quotes(moved).length - 1, gone: q3 }, { quoteBlocks: quotes(deleted).length, stillThere: deleted.includes(q3) });
   await (await button(page, '.ed-status a', 'Put it back')).click();
   sameText('H: "Put it back" gives the text before the delete', await serialise(page), moved);
+  const swapped = before.replace(q1, '\u0000').replace(q2, () => q1).replace('\u0000', () => q2);
+  await saveAndReload(page);
+  buildAndCheck('Y');
+  sameText('Y: after move, delete, put back and save, only the two quote blocks are swapped', read(work, 'articles/feldenkrais.md'), swapped);
 });
 
 // ---------- I
@@ -498,6 +502,164 @@ await run('M', async () => {
   const r = await page.$eval('.ed-save', b => { const r = b.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
   record('M: the Save button is in the viewport', r.left >= 0 && r.top >= 0 && r.right <= 390 && r.bottom <= 844, 'inside 390×844', r);
   await shot(page, 'phone-feldenkrais-editor.png');
+});
+
+// ---------- T to Z: faults that a review found
+
+// Hold each save for 1.5 s, so that the save is still in progress while the test types.
+async function slowSave(page) {
+  await page.setRequestInterception(true);
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().includes('/api/edit')) setTimeout(() => r.continue(), 1500);
+    else r.continue();
+  });
+}
+
+await run('T', async () => {
+  for (const way of ['click Save, then click in the text', 'Ctrl+S with the caret in the text']) {
+    execFileSync('cp', [`${clean}/home.md`, `${work}/home.md`]);
+    py('tools/build.py');
+    const page = await withKey();
+    await slowSave(page);
+    await openEditor(page, 'index');
+    const para = await textPara(page, 'Keep cycling');
+    await caretEnd(para);
+    await page.keyboard.type(' Before save.');
+    const want = await serialise(page);
+    if (way.startsWith('click')) {
+      await page.click('.ed-save');
+      await para.click();
+      await page.keyboard.press('End');
+    } else {
+      await page.keyboard.down('Control');
+      await page.keyboard.press('s');
+      await page.keyboard.up('Control');
+    }
+    await page.keyboard.type('ZZZ');
+    const during = await page.evaluate(() => ({ md: window.__editor.serialise(), saving: document.querySelector('.ed-status').textContent }));
+    record(`T: ${way}: the save is still in progress when the test has typed`, during.saving.startsWith('Saving'), 'Saving…', during.saving);
+    record(`T: ${way}: ZZZ is not in serialise()`, !during.md.includes('ZZZ'), 'no ZZZ', firstDiff(want, during.md) || 'no ZZZ');
+    await page.waitForFunction(() => !document.body.classList.contains('editing') && /^local-/.test(document.querySelector('meta[name=commit]')?.content || ''), { timeout: 30000 });
+    sameText(`T: ${way}: the saved file has the change from before Save and no ZZZ`, read(work, 'home.md'), want);
+    await page.close();
+  }
+});
+
+const firstStep = '.blk[data-kind=list] ol > li:first-child';
+
+await run('U', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const before = read(work, 'home.md');
+  const old = '[Feldenkrais](feldenkrais)';
+  const open = async () => {
+    const a = await element(page, s => [...document.querySelectorAll(s + ' a')].find(x => x.textContent === 'Feldenkrais'), 'link Feldenkrais', firstStep);
+    await selectIn(a, 'Feldenkrais', 4, 4);
+    await page.click('.ed-l');
+    await page.waitForSelector('.ed-link:not([hidden]) input');
+    const value = await page.$eval('.ed-link input', i => i.value);
+    await page.click('.ed-link input', { count: 3 });
+    return value;
+  };
+  same('U: the link box shows the address of the link', await open(), 'feldenkrais');
+  await page.keyboard.type('jhana');
+  await page.keyboard.press('Enter');
+  const changed = await serialise(page);
+  sameText('U: a new address gives [Feldenkrais](jhana) and no other change', changed, before.replace(old, '[Feldenkrais](jhana)'));
+  record('U: no link inside a link text', !/\[[^\]\n]*\[/.test(changed), 'no "[" inside a link text', changed.split('\n').filter(l => /\[[^\]\n]*\[/.test(l)));
+  await open();
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  sameText('U: an empty box removes the link and makes no other change', await serialise(page), before.replace(old, 'Feldenkrais'));
+});
+
+const setHtml = (el, html) => el.evaluate((n, html) => { n.innerHTML = html; }, html);
+const lineOf = (text, start) => text.split('\n').find(l => l.startsWith(start));
+
+await run('V', async () => {
+  const page = await withKey();
+  const before = read(work, 'home.md');
+  const a = lineOf(before, 'Keep cycling'), b = lineOf(before, 'Like normal');
+  await openEditor(page, 'index');
+  await setHtml(await textPara(page, 'Keep cycling'), 'one <strong>gamma</strong><strong>alpha</strong> two');
+  sameText('V: two bold parts side by side give **gammaalpha**', await serialise(page), before.replace(a, 'one **gammaalpha** two'));
+  await openEditor(page, 'index');
+  const first = await textPara(page, 'Keep cycling'), second = await textPara(page, 'Like normal');
+  await setHtml(first, 'one <strong>gamma</strong>');
+  await setHtml(second, '<strong>alpha</strong> two');
+  await second.evaluate(n => {
+    n.scrollIntoView({ block: 'center' });
+    n.focus();
+    const r = document.createRange();
+    r.selectNodeContents(n);
+    r.collapse(true);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+  });
+  await page.keyboard.press('Backspace');
+  sameText('V: a join with Backspace gives **gammaalpha**', await serialise(page), before.replace(a + '\n\n' + b, 'one **gammaalpha** two'));
+});
+
+await run('W', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  await setHtml(await textPara(page, 'Keep cycling'), '<em>found</em>ation and <em>play</em>ground, <strong>bold</strong>ly');
+  const sent = await serialise(page);
+  await saveAndReload(page);
+  buildAndCheck('W');
+  const built = read(work, 'site/index.html');
+  const found = built.split('\n').filter(l => /found|play.*ground|bold.*ly/.test(l));
+  record('W: the built page has real tags inside the words', built.includes('<em>found</em>ation and <em>play</em>ground') && built.includes('<strong>bold</strong>ly'),
+    '<em>found</em>ation and <em>play</em>ground, <strong>bold</strong>ly', { builtLines: found, markdown: lineOf(read(work, 'home.md'), '*found') ?? firstDiff(read(clean, 'home.md'), sent) });
+  await openEditor(page, 'index');
+  const raw = await page.$$eval('.blk[data-mode=raw]', x => x.map(b => b.querySelector('textarea').value));
+  record('W: the paragraph opens again in place, not as raw Markdown', !raw.length, [], raw);
+  sameText('W: serialise() equals the saved file', await serialise(page), read(work, 'home.md'));
+});
+
+await run('X', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const title = 'Pay $$ and $& now';
+  await caretEnd(await page.$('main > h1'));
+  await page.$eval('main > h1', h => getSelection().selectAllChildren(h));
+  await page.keyboard.type(title);
+  await saveAndReload(page);
+  sameText('X: a title with $ is saved as typed, with no other change', read(work, 'home.md'), read(clean, 'home.md').replace(/^title: .*$/m, () => 'title: ' + title));
+});
+
+await run('Z', async () => {
+  const page = await withKey({ width: 390, height: 844 });
+  await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, hasTouch: true });
+  await openEditor(page, 'feldenkrais');
+  const blk = (await blocks(page, 'passage'))[0];
+  await blk.evaluate(b => b.scrollIntoView({ block: 'center' }));
+  const box = await blk.boundingBox();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await sleep(300);
+  const s = await blk.evaluate(b => ({
+    display: getComputedStyle(b.querySelector(':scope > .ed-ctl')).display,
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    buttons: [...b.querySelectorAll(':scope > .ed-ctl button')].map(x => {
+      const r = x.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { act: x.dataset.act, left: r.left, top: r.top, right: r.right, bottom: r.bottom, onTop: top === x };
+    }),
+  }));
+  same('Z: a tap on a passage shows its buttons (display: flex)', s.display, 'flex');
+  record('Z: all four buttons are inside the viewport', s.buttons.length === 4 && s.buttons.every(r => r.right > r.left && r.left >= 0 && r.top >= 0 && r.right <= 390 && r.bottom <= 844), 'four buttons inside 390×844', s.buttons);
+  record('Z: nothing is on top of the buttons', s.buttons.every(r => r.onTop), true, s.buttons.map(r => [r.act, r.onTop]));
+  same('Z: no sideways overflow with the buttons shown', s.overflow, 0);
+  await shot(page, 'phone-feldenkrais-buttons.png');
+});
+
+await run('R', async () => {
+  const page = await withKey();
+  await openEditor(page, 'index');
+  const before = read(work, 'home.md');
+  await caretEnd(await textPara(page, 'The path'));
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('Q');
+  sameText('R: ArrowDown at the end of paragraph 1 moves to the start of paragraph 2', await serialise(page), before.replace('\n\nSo it would', '\n\nQSo it would'));
 });
 
 group = '';

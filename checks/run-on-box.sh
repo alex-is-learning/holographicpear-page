@@ -6,5 +6,5 @@ ssh box "mkdir -p ~/$DEST && cd ~/$DEST && rm -rf site out && { [ -d node_module
 rsync -a --exclude .vercel "$REPO/site/" box:$DEST/site/ && rsync -a "$REPO/checks/shots.mjs" box:$DEST/ || exit 2
 ssh box "cd ~/$DEST && CHROME=\$(command -v google-chrome || command -v chromium || command -v chromium-browser) node shots.mjs \$HOME/$DEST/site \$HOME/$DEST/out"
 RC=$?
-mkdir -p "$REPO/checks-out" && rsync -a --delete box:$DEST/out/ "$REPO/checks-out/"
+mkdir -p "$REPO/checks-out" && rsync -a --delete --exclude editor/ box:$DEST/out/ "$REPO/checks-out/"
 exit $RC
