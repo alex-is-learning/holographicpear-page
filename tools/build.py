@@ -1,5 +1,5 @@
 """Builds site/ from home.md, articles/*.md and src/. Refuses a quote block that is not word for word in the post it names."""
-import html, json, re, shutil, subprocess, sys
+import html, json, os, re, shutil, subprocess, sys
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
@@ -146,6 +146,9 @@ def side(on):
             f'{item("index", home_title)}{groups}<div class="grp other">{item("library", "All posts")}</div></details>'
             f'<script src="side.js"></script></aside>')
 
+GC = os.environ.get("GOATCOUNTER")  # the site code of the visitor counter (GoatCounter), a setting on the host; a build without it has no counter
+COUNTER = f'<script data-goatcounter="https://{GC}.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>\n' if GC else ""
+
 
 PENCIL = ('<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M11.3 1.8l2.9 2.9L5 13.9l-3.4.5.5-3.4z" '
           'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>')
@@ -169,7 +172,7 @@ def page(name, title, body, og_text, tail="", cls=""):
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="pear.jpg">
 <link rel="stylesheet" href="style.css">
-</head>
+{COUNTER}</head>
 <body class="{cls}">
 <div class="wiki">
 {side(name)}
