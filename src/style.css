@@ -54,6 +54,9 @@ pre{overflow:auto;background:var(--side);padding:10px 12px;border-radius:4px;fon
 
 .notice{display:flex;gap:14px;align-items:flex-start;margin:0 0 30px;padding:16px 20px 17px;background:#fdecea;border:2px solid #c62828;border-left-width:9px;border-radius:6px;color:#a31515;font-size:21px;line-height:1.35;font-weight:700}
 .notice svg{flex:none;margin-top:-1px}
+.notice p{margin:0}
+.notice .more{margin-top:10px;font-size:16.5px;line-height:1.45;font-weight:400}
+.notice .more span{white-space:nowrap}
 .home ol > li{margin-bottom:.9em;padding-left:.25em}
 .home ol > li::marker{font-weight:700}
 .home ol > li:nth-child(1)::marker{color:#0f8f89}
@@ -91,5 +94,6 @@ pre{overflow:auto;background:var(--side);padding:10px 12px;border-radius:4px;fon
   main{padding:24px 18px 80px}
   .notice{font-size:18.5px;padding:13px 14px 14px;gap:11px;margin-bottom:24px}
   .notice svg{width:26px;height:26px}
+  .notice .more{font-size:15.5px;margin-top:8px}
   h1{font-size:28px}
 }
