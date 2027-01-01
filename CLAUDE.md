@@ -67,7 +67,7 @@ order: 1
 | Path | What it holds |
 |---|---|
 | `articles/` | The articles. Edit these. |
-| `home.md` | The first page (the path). Markdown with a `title` in the top block. Its lines are the owner's words from his messages, so they are not quote blocks. A line `[PLACEHOLDER — …]` marks a link that he has not given yet. The numbers of its four steps take the colours of four groups, by position, in `src/style.css` (`.home ol > li:nth-child`). |
+| `home.md` | The first page (the path). Markdown with a `title` in the top block. Its lines are the owner's words from his messages, so they are not quote blocks. A line `[PLACEHOLDER — …]` marks a link that he has not given yet. The numbers of its four steps take the colours of four groups, by position, in `src/style.css` (`.home ol > li:nth-child`). The red notice above its title is `NOTICE` in `tools/build.py`: the owner's words, on the first page only, and not editable in the site editor. |
 | `ROADMAP.md` | Things that could come next. The foot of each page links to it. Add an idea as a new heading. |
 | `src/` | The look (`style.css`), the side list (`side.js`), the search of the page with all posts (`library.js`), his profile picture (`pear.jpg`), the editor in the site (`edit.js`, `edit.css`) and `count.js` (an unchanged copy of the script of GoatCounter, the visitor counter: do not edit). |
 | `data/map.json`, `data/journey.json` | Not on the site now. Claims of the form "X is needed for Y" and dated points, each with a post id and a quote. |

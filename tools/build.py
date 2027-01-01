@@ -17,7 +17,11 @@ esc = html.escape
 faults = []
 
 SITE = "https://holographicpear-seed.vercel.app"
-FOOT = "From the posts of Holographic Pear (@Pear_with_legs) on X and from his DMs. A draft, not listed in search engines."
+FOOT = "From the posts and DMs of Holographic Pear (@Pear_with_legs) on X. A draft, not listed in search engines."
+# The red notice above the title of the first page. The words are the owner's: change them only on his word.
+NOTICE = "This is assembled from Holographic Pear’s tweets. It is not necessarily comprehensive or up to date with their current thinking."
+WARN = ('<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 3.2 22 20.5H2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>'
+        '<path d="M12 10v4.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.35" fill="currentColor"/></svg>')
 
 
 def excerpt(t, n=150):
@@ -110,7 +114,7 @@ def page(name, title, body, og_text, tail="", cls=""):
 
 
 # ---------- the first page
-page("index", "Holographic Pear", f'<h1>{esc(home_title)}</h1><p class="meta">{edit("home.md")}</p>{home_html}', excerpt(text_of(home_html), 190), cls="home")
+page("index", "Holographic Pear", f'<p class="notice" role="note">{WARN}<span>{esc(NOTICE)}</span></p><h1>{esc(home_title)}</h1><p class="meta">{edit("home.md")}</p>{home_html}', excerpt(text_of(home_html), 190), cls="home")
 
 # ---------- articles
 for k, a in enumerate(articles):
